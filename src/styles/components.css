@@ -251,7 +251,7 @@
 
 .modal-footer {
     padding: 16px 20px;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--bg-modal-footer, rgba(0, 0, 0, 0.2));
     display: flex;
     justify-content: flex-end;
     gap: 12px;

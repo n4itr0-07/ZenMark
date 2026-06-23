@@ -1,14 +1,25 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2 } from 'lucide-react';
+import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Image, Tag, X, HelpCircle, Table } from 'lucide-react';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
+import Mermaid from './Mermaid';
 
-const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare }) => {
+const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts }) => {
     const [viewMode, setViewMode] = useState('split');
     const [copiedCode, setCopiedCode] = useState(null);
+    const [tagInput, setTagInput] = useState('');
+    const [showTablePicker, setShowTablePicker] = useState(false);
+    const [hoveredCell, setHoveredCell] = useState(null);
     const textareaRef = useRef(null);
+    const fileInputRef = useRef(null);
+    const previewRef = useRef(null);
+    const activeScrollSource = useRef(null);
+    const scrollTimeoutRef = useRef(null);
 
     // Calculate word, character, line count, and reading time
     const { wordCount, charCount, lineCount, readingTime } = useMemo(() => {
@@ -131,6 +142,22 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     const handleQuote = useCallback(() => insertFormatting('> ', ''), [insertFormatting]);
     const handleHorizontalRule = useCallback(() => insertFormatting('\n---\n', ''), [insertFormatting]);
 
+    const handleInsertTable = useCallback((rows, cols) => {
+        let md = '\n';
+        // Header Row
+        md += '| ' + Array.from({ length: cols }, (_, i) => `Header ${i + 1}`).join(' | ') + ' |\n';
+        // Separator Row
+        md += '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |\n';
+        // Data Rows
+        for (let r = 0; r < rows - 1; r++) {
+            md += '| ' + Array.from({ length: cols }, () => 'Cell').join(' | ') + ' |\n';
+        }
+        md += '\n';
+
+        insertFormatting(md, '');
+        setShowTablePicker(false);
+    }, [insertFormatting]);
+
     // Keyboard shortcuts for formatting
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -186,6 +213,187 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [activeNote, noteFormat, handleBold, handleItalic, handleLink, handleCode, handleCodeBlock, handleStrikethrough, handleHeading, handleQuote, handleList]);
+
+    const urlTransform = useCallback((url) => {
+        if (url.startsWith('data:image/')) {
+            return url;
+        }
+        return defaultUrlTransform(url);
+    }, []);
+
+    const handleEditorScroll = (e) => {
+        if (activeScrollSource.current === 'preview') return;
+        activeScrollSource.current = 'editor';
+
+        const editor = e.target;
+        const preview = previewRef.current;
+        if (!editor || !preview) return;
+
+        const maxEditorScroll = editor.scrollHeight - editor.clientHeight;
+        const percentage = maxEditorScroll > 0 ? editor.scrollTop / maxEditorScroll : 0;
+
+        preview.scrollTop = percentage * (preview.scrollHeight - preview.clientHeight);
+
+        clearTimeout(scrollTimeoutRef.current);
+        scrollTimeoutRef.current = setTimeout(() => {
+            activeScrollSource.current = null;
+        }, 100);
+    };
+
+    const handlePreviewScroll = (e) => {
+        if (activeScrollSource.current === 'editor') return;
+        activeScrollSource.current = 'preview';
+
+        const preview = e.target;
+        const editor = textareaRef.current;
+        if (!editor || !preview) return;
+
+        const maxPreviewScroll = preview.scrollHeight - preview.clientHeight;
+        const percentage = maxPreviewScroll > 0 ? preview.scrollTop / maxPreviewScroll : 0;
+
+        editor.scrollTop = percentage * (editor.scrollHeight - editor.clientHeight);
+
+        clearTimeout(scrollTimeoutRef.current);
+        scrollTimeoutRef.current = setTimeout(() => {
+            activeScrollSource.current = null;
+        }, 100);
+    };
+
+    const handleTagInputKeyDown = (e) => {
+        if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault();
+            const tag = tagInput.trim().toLowerCase().replace(/#/g, '');
+            if (tag) {
+                const currentTags = Array.isArray(activeNote.tags) ? activeNote.tags : [];
+                if (!currentTags.includes(tag)) {
+                    const newTags = [...currentTags, tag];
+                    onUpdateNote({
+                        ...activeNote,
+                        tags: newTags,
+                        updatedAt: new Date().toISOString(),
+                    });
+                }
+            }
+            setTagInput('');
+        }
+    };
+
+    const handleRemoveTag = (tagToRemove) => {
+        const currentTags = Array.isArray(activeNote.tags) ? activeNote.tags : [];
+        const newTags = currentTags.filter(t => t !== tagToRemove);
+        onUpdateNote({
+            ...activeNote,
+            tags: newTags,
+            updatedAt: new Date().toISOString(),
+        });
+    };
+
+    const compressImage = (file) => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = (event) => {
+                const img = new window.Image();
+                img.src = event.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const MAX_WIDTH = 1200;
+                    let width = img.width;
+                    let height = img.height;
+
+                    if (width > MAX_WIDTH) {
+                        height = Math.round((height * MAX_WIDTH) / width);
+                        width = MAX_WIDTH;
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+                    resolve(dataUrl);
+                };
+                img.onerror = (err) => reject(err);
+            };
+            reader.onerror = (err) => reject(err);
+        });
+    };
+
+    const handlePaste = useCallback(async (e) => {
+        if (noteFormat !== 'markdown') return;
+
+        const items = e.clipboardData?.items;
+        if (!items) return;
+
+        for (let i = 0; i < items.length; i++) {
+            if (items[i].type.indexOf('image') !== -1) {
+                const file = items[i].getAsFile();
+                if (file) {
+                    e.preventDefault();
+                    try {
+                        const compressedBase64 = await compressImage(file);
+                        insertFormatting('![image](' + compressedBase64, ')');
+                    } catch (err) {
+                        console.error('Image processing failed:', err);
+                    }
+                }
+            }
+        }
+    }, [noteFormat, insertFormatting]);
+
+    const handleDragOver = useCallback((e) => {
+        if (noteFormat !== 'markdown') return;
+
+        const types = e.dataTransfer?.types;
+        if (types && Array.from(types).includes('Files')) {
+            e.preventDefault();
+        }
+    }, [noteFormat]);
+
+    const handleDrop = useCallback(async (e) => {
+        if (noteFormat !== 'markdown') return;
+
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) {
+            let hasImage = false;
+            for (let i = 0; i < files.length; i++) {
+                if (files[i].type.startsWith('image/')) {
+                    hasImage = true;
+                    e.preventDefault();
+                    try {
+                        const compressedBase64 = await compressImage(files[i]);
+                        insertFormatting('![image](' + compressedBase64, ')');
+                    } catch (err) {
+                        console.error('Image processing failed:', err);
+                    }
+                }
+            }
+        }
+    }, [noteFormat, insertFormatting]);
+
+    const handleInsertImageClick = () => {
+        fileInputRef.current?.click();
+    };
+
+    const handleFileChange = async (e) => {
+        const files = e.target.files;
+        if (files && files.length > 0) {
+            const file = files[0];
+            if (file.type.startsWith('image/')) {
+                try {
+                    const compressedBase64 = await compressImage(file);
+                    insertFormatting('![image](' + compressedBase64, ')');
+                } catch (err) {
+                    console.error('Image processing failed:', err);
+                }
+            }
+        }
+        if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+        }
+    };
 
     const showEditor = viewMode === 'edit' || viewMode === 'split' || noteFormat === 'text';
     const showPreview = noteFormat === 'markdown' && (viewMode === 'preview' || viewMode === 'split');
@@ -274,6 +482,10 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             const codeString = String(children).replace(/\n$/, '');
             codeBlockCounter++;
             const codeId = `code-block-${codeBlockCounter}`;
+
+            if (language && language.toLowerCase().trim() === 'mermaid') {
+                return <Mermaid chart={codeString} theme={theme} />;
+            }
 
             if (!inline && (language || codeString.includes('\n'))) {
                 return (
@@ -557,6 +769,72 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     <button className="icon-btn" onClick={handleLink} title="Link (Ctrl+K)">
                         <Link size={16} />
                     </button>
+                    <button className="icon-btn" onClick={handleInsertImageClick} title="Insert Image">
+                        <Image size={16} />
+                    </button>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <button 
+                            className={`icon-btn ${showTablePicker ? 'active' : ''}`} 
+                            onClick={() => setShowTablePicker(!showTablePicker)} 
+                            title="Insert Table"
+                        >
+                            <Table size={16} />
+                        </button>
+                        {showTablePicker && (
+                            <>
+                                <div 
+                                    style={{ position: 'fixed', inset: 0, zIndex: 98 }} 
+                                    onClick={() => setShowTablePicker(false)} 
+                                />
+                                <div style={{
+                                    position: 'absolute',
+                                    top: '100%',
+                                    left: 0,
+                                    marginTop: '4px',
+                                    background: 'var(--bg-sidebar)',
+                                    border: '1px solid var(--border-subtle)',
+                                    borderRadius: '8px',
+                                    padding: '12px',
+                                    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3)',
+                                    zIndex: 99,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                }}>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                                        {hoveredCell ? `${hoveredCell.r} x ${hoveredCell.c} Table` : 'Select Table Size'}
+                                    </div>
+                                    <div 
+                                        style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '4px' }} 
+                                        onMouseLeave={() => setHoveredCell(null)}
+                                    >
+                                        {Array.from({ length: 64 }).map((_, idx) => {
+                                            const r = Math.floor(idx / 8) + 1;
+                                            const c = (idx % 8) + 1;
+                                            const isHighlighted = hoveredCell && r <= hoveredCell.r && c <= hoveredCell.c;
+                                            return (
+                                                <div
+                                                    key={idx}
+                                                    onMouseEnter={() => setHoveredCell({ r, c })}
+                                                    onClick={() => handleInsertTable(r, c)}
+                                                    style={{
+                                                        width: '16px',
+                                                        height: '16px',
+                                                        border: '1px solid var(--border-subtle)',
+                                                        borderRadius: '2px',
+                                                        background: isHighlighted ? 'var(--primary-color)' : 'transparent',
+                                                        cursor: 'pointer',
+                                                        transition: 'background 0.1s',
+                                                    }}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </>
+                        )}
+                    </div>
                     <button className="icon-btn" onClick={handleCode} title="Inline Code (Ctrl+`)">
                         <Code size={16} />
                     </button>
@@ -566,14 +844,87 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                 </div>
             )}
 
-            <div style={{
+            {/* Tags Bar - Rendered when editor is visible */}
+            {showEditor && (
+                <div className="tags-bar" style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    padding: '8px 16px',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-editor)',
+                    flexShrink: 0,
+                }}>
+                    <Tag size={14} style={{ color: 'var(--primary-color)' }} />
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                        {Array.isArray(activeNote.tags) && activeNote.tags.map(tag => (
+                            <span
+                                key={tag}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    background: 'var(--bg-card)',
+                                    border: '1px solid var(--border-subtle)',
+                                    color: 'var(--text-primary)',
+                                    borderRadius: '100px',
+                                    padding: '2px 8px',
+                                    fontSize: '0.75rem',
+                                    lineHeight: 1,
+                                }}
+                            >
+                                <span>{tag}</span>
+                                <button
+                                    onClick={() => handleRemoveTag(tag)}
+                                    style={{
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: 'var(--text-muted)',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        padding: 0,
+                                        width: '14px',
+                                        height: '14px',
+                                        borderRadius: '50%',
+                                    }}
+                                    onMouseEnter={(e) => e.target.style.color = 'var(--danger)'}
+                                    onMouseLeave={(e) => e.target.style.color = 'var(--text-muted)'}
+                                >
+                                    <X size={10} />
+                                </button>
+                            </span>
+                        ))}
+                        <input
+                            type="text"
+                            placeholder="Add tag..."
+                            value={tagInput}
+                            onChange={(e) => setTagInput(e.target.value)}
+                            onKeyDown={handleTagInputKeyDown}
+                            style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--text-primary)',
+                                outline: 'none',
+                                fontSize: '0.8rem',
+                                padding: '2px 4px',
+                                minWidth: '80px',
+                            }}
+                        />
+                    </div>
+                </div>
+            )}
+
+            <div className="editor-preview-container" style={{
                 flex: 1,
                 display: 'flex',
                 overflow: 'hidden',
             }}>
                 {/* Editor */}
                 {showEditor && (
-                    <div style={{
+                    <div className="editor-pane" style={{
                         width: isSplit ? '50%' : '100%',
                         height: '100%',
                         borderRight: isSplit ? '2px solid #3b82f6' : 'none',
@@ -584,6 +935,10 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             ref={textareaRef}
                             value={activeNote.content}
                             onChange={(e) => onEditField('content', e.target.value)}
+                            onPaste={handlePaste}
+                            onDragOver={handleDragOver}
+                            onDrop={handleDrop}
+                            onScroll={handleEditorScroll}
                             placeholder={noteFormat === 'markdown' ? 'Type your markdown here...' : 'Type your text here...'}
                             style={{
                                 width: '100%',
@@ -606,6 +961,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                 {/* Preview */}
                 {showPreview && (
                     <div
+                        className="preview-pane"
+                        ref={previewRef}
+                        onScroll={handlePreviewScroll}
                         style={{
                             flex: 1,
                             height: '100%',
@@ -615,8 +973,10 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     >
                         <div style={{ maxWidth: '800px', margin: '0 auto' }}>
                             <ReactMarkdown
-                                remarkPlugins={[remarkGfm]}
+                                remarkPlugins={[remarkGfm, remarkMath]}
+                                rehypePlugins={[rehypeKatex]}
                                 components={markdownComponents}
+                                urlTransform={urlTransform}
                             >
                                 {activeNote.content}
                             </ReactMarkdown>
@@ -643,6 +1003,29 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     <span style={{ color: 'var(--primary-color)' }}>{readingTime}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                        onClick={onOpenShortcuts}
+                        style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: 'var(--text-muted)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '0.75rem',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            transition: 'color 0.2s',
+                            marginRight: '12px',
+                        }}
+                        onMouseEnter={(e) => e.target.style.color = 'var(--text-primary)'}
+                        onMouseLeave={(e) => e.target.style.color = 'var(--text-muted)'}
+                        title="Keyboard Shortcuts Guide"
+                    >
+                        <HelpCircle size={12} />
+                        <span>Shortcuts</span>
+                    </button>
                     {saveStatus === 'saving' && (
                         <>
                             <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} />
@@ -662,6 +1045,13 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     )}
                 </div>
             </div>
+            <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                accept="image/*"
+                style={{ display: 'none' }}
+            />
         </div>
     );
 };

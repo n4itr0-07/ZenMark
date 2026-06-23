@@ -1,7 +1,7 @@
-import React, { useState, useRef } from 'react';
-import { Plus, Trash2, Search, FileText, Github, Info, Pin, Sun, Moon, Upload, Download, ChevronDown, FileEdit, CheckSquare, BookOpen, FolderOpen, Code, X } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import { Plus, Trash2, Search, FileText, Github, Info, Pin, Sun, Moon, Upload, Download, ChevronDown, FileEdit, CheckSquare, BookOpen, FolderOpen, Code, X, Tag } from 'lucide-react';
 
-const Sidebar = ({ notes, activeNoteId, onSelectNote, onCreateNote, onDeleteNote, onTogglePin, onShowAbout, theme, onToggleTheme, onImportFile, onExportAll, onCloseSidebar, isMobile }) => {
+const Sidebar = ({ notes, activeNoteId, onSelectNote, onCreateNote, onDeleteNote, onTogglePin, onShowAbout, theme, onToggleTheme, onImportFile, onExportAll, onCloseSidebar, isMobile, selectedTag, onSelectTag }) => {
     const [search, setSearch] = useState('');
     const [showTemplates, setShowTemplates] = useState(false);
     const fileInputRef = useRef(null);
@@ -15,12 +15,31 @@ const Sidebar = ({ notes, activeNoteId, onSelectNote, onCreateNote, onDeleteNote
         { id: 'code', name: 'Code Snippet', icon: Code },
     ];
 
+    // Extract all unique tags
+    const allTags = useMemo(() => {
+        const tagsSet = new Set();
+        notes.forEach(note => {
+            if (Array.isArray(note.tags)) {
+                note.tags.forEach(tag => {
+                    if (tag && tag.trim()) {
+                        tagsSet.add(tag.trim().toLowerCase());
+                    }
+                });
+            }
+        });
+        return Array.from(tagsSet).sort();
+    }, [notes]);
+
     // Filter and sort notes - pinned first, then by date
     const filteredNotes = notes
-        .filter(note =>
-            note.title.toLowerCase().includes(search.toLowerCase()) ||
-            note.content.toLowerCase().includes(search.toLowerCase())
-        )
+        .filter(note => {
+            const matchesSearch = note.title.toLowerCase().includes(search.toLowerCase()) ||
+                note.content.toLowerCase().includes(search.toLowerCase());
+            
+            const matchesTag = !selectedTag || (Array.isArray(note.tags) && note.tags.includes(selectedTag));
+            
+            return matchesSearch && matchesTag;
+        })
         .sort((a, b) => {
             // Pinned notes first
             if (a.pinned && !b.pinned) return -1;
@@ -152,6 +171,44 @@ const Sidebar = ({ notes, activeNoteId, onSelectNote, onCreateNote, onDeleteNote
                     />
                 </div>
             </div>
+
+            {/* Tags list */}
+            {allTags.length > 0 && (
+                <div style={{
+                    padding: '8px 12px 0 12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    marginTop: '8px',
+                }}>
+                    {allTags.map(tag => {
+                        const isActive = tag === selectedTag;
+                        return (
+                            <button
+                                key={tag}
+                                onClick={() => onSelectTag(isActive ? null : tag)}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    background: isActive ? 'var(--primary-color)' : 'var(--bg-card)',
+                                    color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                                    border: '1px solid var(--border-subtle)',
+                                    borderRadius: '12px',
+                                    padding: '4px 8px',
+                                    fontSize: '0.75rem',
+                                    cursor: 'pointer',
+                                    transition: 'all 0.2s',
+                                    lineHeight: 1,
+                                }}
+                            >
+                                <Tag size={10} style={{ color: isActive ? '#ffffff' : 'var(--primary-color)' }} />
+                                <span>{tag}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
 
             {/* Notes List - Scrollable */}
             <div className="file-list" style={{ flex: 1, overflow: 'auto' }}>

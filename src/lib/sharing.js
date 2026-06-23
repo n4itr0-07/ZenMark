@@ -351,7 +351,5 @@ export const EXPIRE_OPTIONS = [
     { value: '10min', label: '10 minutes' },
     { value: '1hour', label: '1 hour' },
     { value: '1day', label: '1 day' },
-    { value: '1week', label: '1 week' },
-    { value: '1month', label: '1 month' },
-    { value: 'never', label: 'Never' }
+    { value: '1week', label: '1 week' }
 ];

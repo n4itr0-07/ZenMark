@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Share2, Copy, Check, AlertCircle, Link2, X, Clock, Loader2 } from 'lucide-react';
+import { Share2, Copy, Check, AlertCircle, Link2, X, Clock, Loader2, Lock } from 'lucide-react';
 import { createShareLink, EXPIRE_OPTIONS } from '../lib/sharing';
 
 const ShareModal = ({ isOpen, onClose, note }) => {
@@ -105,7 +105,10 @@ const ShareModal = ({ isOpen, onClose, note }) => {
                             </div>
 
                             <div className="share-info-box">
-                                <p>🔒 <strong>End-to-end encrypted</strong></p>
+                                <p style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
+                                    <Lock size={14} color="var(--success-color, #22c55e)" />
+                                    <strong>End-to-end encrypted</strong>
+                                </p>
                                 <p>Only people with the link can read your note</p>
                             </div>
 

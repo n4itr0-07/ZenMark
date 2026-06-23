@@ -33,6 +33,12 @@ function App() {
   const [viewingSharedNote, setViewingSharedNote] = useState(isShareRoute());
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
+  // Tags Filter State
+  const [selectedTag, setSelectedTag] = useState(null);
+
+  // Shortcuts Modal State
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+
   // Handle window resize for mobile detection
   useEffect(() => {
     const handleResize = () => {
@@ -370,6 +376,8 @@ function App() {
             onExportAll={handleExportAll}
             onCloseSidebar={() => setSidebarOpen(false)}
             isMobile={isMobile}
+            selectedTag={selectedTag}
+            onSelectTag={setSelectedTag}
           />
         </div>
       )}
@@ -405,6 +413,7 @@ function App() {
           onPrint={handlePrint}
           isMobile={isMobile}
           onShare={() => setIsShareModalOpen(true)}
+          onOpenShortcuts={() => setIsShortcutsOpen(true)}
         />
       )}
 
@@ -426,6 +435,99 @@ function App() {
         }
       >
         <p>Are you sure you want to delete this note? This action cannot be undone.</p>
+      </Modal>
+
+      <Modal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+        title="Markdown & Keyboard Shortcuts Guide"
+        actions={
+          <button className="btn-primary" onClick={() => setIsShortcutsOpen(false)} style={{ minHeight: '40px', padding: '8px 16px' }}>Close Guide</button>
+        }
+      >
+        <div style={{ maxHeight: '60vh', overflowY: 'auto', paddingRight: '4px' }}>
+          <h4 style={{ marginBottom: '8px', color: 'var(--primary-color)' }}>Text Formatting</h4>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '16px' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left' }}>
+                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Element</th>
+                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Markdown Syntax</th>
+                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Shortcut</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Bold</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>**text**</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+B</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Italic</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>*text*</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+I</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Strikethrough</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>~~text~~</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+S</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Heading</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>## Heading</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+H</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Blockquote</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>&gt; text</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+Q</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Inline Code</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>`code`</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+`</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Code Block</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>```code```</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+C</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Link</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>[label](url)</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+K</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Bullet List</td>
+                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>- item</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+L</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h4 style={{ marginTop: '16px', marginBottom: '8px', color: 'var(--primary-color)' }}>Application Shortcuts</h4>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left' }}>
+                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Action</th>
+                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Shortcut</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Create New Note</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Alt+N</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Save Note manually</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+S / Cmd+S</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Toggle Light/Dark Theme</td>
+                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Alt+T</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </Modal>
     </div>
   );

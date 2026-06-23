@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, Zap, Lock, Wifi, Download, Keyboard, Plus } from 'lucide-react';
+import { FileText, Zap, Lock, Wifi, Download, Keyboard, Plus, Rocket, Lightbulb } from 'lucide-react';
 
 const WelcomeScreen = ({ onCreateNote, isMobile, onOpenSidebar }) => {
     return (
@@ -62,8 +62,9 @@ const WelcomeScreen = ({ onCreateNote, isMobile, onOpenSidebar }) => {
 
                 {/* Quick Start Guide */}
                 <div className="quick-start-card">
-                    <h3 className="feature-title" style={{ fontSize: '1rem', marginBottom: '16px' }}>
-                        🚀 Quick Start
+                    <h3 className="feature-title" style={{ fontSize: '1rem', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center' }}>
+                        <Rocket size={18} color="var(--primary-color)" />
+                        <span>Quick Start</span>
                     </h3>
                     <ol className="quick-start-list">
                         <li>Click <strong>"Create Your First Note"</strong> above</li>
@@ -74,8 +75,9 @@ const WelcomeScreen = ({ onCreateNote, isMobile, onOpenSidebar }) => {
                 </div>
 
                 {/* Footer hint */}
-                <p className="welcome-footer">
-                    💡 Tip: {isMobile ? 'Tap the ☰ menu' : 'Use the sidebar'} to access templates, themes & more
+                <p className="welcome-footer" style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
+                    <Lightbulb size={14} color="var(--warning)" style={{ flexShrink: 0 }} />
+                    <span>Tip: {isMobile ? 'Tap the ☰ menu' : 'Use the sidebar'} to access templates, themes & more</span>
                 </p>
             </div>
         </div>
