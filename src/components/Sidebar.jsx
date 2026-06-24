@@ -107,7 +107,7 @@ const FolderNode = ({
                     {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </div>
                 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, overflow: 'hidden' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, overflow: 'hidden' }}>
                     {isExpanded ? <FolderOpen size={16} color="var(--primary-color)" /> : <Folder size={16} color="var(--primary-color)" />}
                     
                     {isEditing ? (
@@ -134,7 +134,7 @@ const FolderNode = ({
                         <span 
                             onClick={(e) => { e.stopPropagation(); onToggleFolder(folder.id); }}
                             className="folder-name" 
-                            style={{ fontSize: '0.9rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                            style={{ fontSize: '0.9rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}
                         >
                             {folder.name}
                         </span>
