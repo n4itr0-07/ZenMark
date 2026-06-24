@@ -491,8 +491,10 @@ const SharedNoteViewer = ({ onSaveToNotes, onGoHome, theme }) => {
                     {noteData?.format === 'markdown' || noteData?.format === undefined ? (
                         <div className="markdown-preview sv-markdown">
                             <ReactMarkdown
-                                remarkPlugins={[remarkGfm]}
-                                components={{ code: CodeBlock }}
+                                remarkPlugins={[remarkGfm, remarkMath]}
+                                rehypePlugins={[rehypeKatex]}
+                                urlTransform={urlTransform}
+                                components={markdownComponents}
                             >
                                 {noteData?.content || ''}
                             </ReactMarkdown>

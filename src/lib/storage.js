@@ -4,17 +4,20 @@ const DB_NAME = 'zenmark-db';
 const STORE_NAME = 'notes';
 
 export const initDB = async () => {
-    const db = await openDB(DB_NAME, 2, {
+    const db = await openDB(DB_NAME, 3, {
         upgrade(db, oldVersion, _newVersion, transaction) {
             if (!db.objectStoreNames.contains(STORE_NAME)) {
                 const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
                 store.createIndex('updatedAt', 'updatedAt');
                 store.createIndex('tags', 'tags', { multiEntry: true });
-            } else if (oldVersion < 2) {
+            } else {
                 const store = transaction.objectStore(STORE_NAME);
                 if (!store.indexNames.contains('tags')) {
                     store.createIndex('tags', 'tags', { multiEntry: true });
                 }
+            }
+            if (!db.objectStoreNames.contains('folders')) {
+                db.createObjectStore('folders', { keyPath: 'id' });
             }
         },
     });
@@ -281,3 +284,70 @@ export const createNewNote = async (format = 'markdown', template = 'blank') => 
     await saveNote(note);
     return note;
 };
+
+export const getAllFolders = async () => {
+    const db = await initDB();
+    return db.getAll('folders');
+};
+
+export const saveFolder = async (folder) => {
+    const db = await initDB();
+    const now = new Date().toISOString();
+    const folderToSave = {
+        ...folder,
+        updatedAt: now,
+        createdAt: folder.createdAt || now,
+    };
+    await db.put('folders', folderToSave);
+    return folderToSave;
+};
+
+export const createNewFolder = async (name = 'New Folder', parentId = null) => {
+    const id = generateUUID();
+    const folder = {
+        id,
+        name,
+        parentId,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+    };
+    await saveFolder(folder);
+    return folder;
+};
+
+export const deleteFolderRecursive = async (folderId) => {
+    const db = await initDB();
+    const tx = db.transaction(['folders', 'notes'], 'readwrite');
+    const folderStore = tx.objectStore('folders');
+    const noteStore = tx.objectStore('notes');
+
+    const allFolders = await folderStore.getAll();
+    const allNotes = await noteStore.getAll();
+
+    const foldersToDelete = new Set([folderId]);
+
+    let foundNew = true;
+    while (foundNew) {
+        foundNew = false;
+        allFolders.forEach(f => {
+            if (f.parentId && foldersToDelete.has(f.parentId) && !foldersToDelete.has(f.id)) {
+                foldersToDelete.add(f.id);
+                foundNew = true;
+            }
+        });
+    }
+
+    for (const id of foldersToDelete) {
+        await folderStore.delete(id);
+    }
+
+    for (const note of allNotes) {
+        if (note.folderId && foldersToDelete.has(note.folderId)) {
+            await noteStore.delete(note.id);
+        }
+    }
+
+    await tx.done;
+    return Array.from(foldersToDelete);
+};
+

@@ -3,7 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, HelpCircle } from 'lucide-react';
+import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, HelpCircle, FileText } from 'lucide-react';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
@@ -35,7 +35,7 @@ const SLASH_COMMANDS = [
     { id: 'link', icon: Link, label: 'Link', desc: 'Hyperlink', insert: '[link text](url)' },
 ];
 
-const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts, notes = [], onNavigateToNote }) => {
+const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts, notes = [], onNavigateToNote, onLockNote, isLocked = false, onCreateNote }) => {
     const [viewMode, setViewMode] = useState('split');
     const [copiedCode, setCopiedCode] = useState(null);
     const [tagInput, setTagInput] = useState('');
@@ -49,8 +49,74 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     const scrollTimeoutRef = useRef(null);
     const tagInputRef = useRef(null);
     const slashMenuRef = useRef(null);
+    const wikiMenuRef = useRef(null);
 
     const [slashMenu, setSlashMenu] = useState({ show: false, filter: '', index: 0, pos: 0 });
+    const [wikiMenu, setWikiMenu] = useState({ show: false, filter: '', index: 0, pos: 0 });
+    const [showBacklinks, setShowBacklinks] = useState(false);
+
+    const backlinks = useMemo(() => {
+        if (!activeNote || !activeNote.title) return [];
+        const currentTitle = activeNote.title.toLowerCase();
+
+        return notes.filter(note => {
+            if (note.id === activeNote.id) return false;
+            if (note.locked) return false;
+
+            const content = note.content || '';
+            const wikiLinkRegex = /\[\[([^\]]+)\]\]/g;
+            let match;
+            while ((match = wikiLinkRegex.exec(content)) !== null) {
+                if (match[1].trim().toLowerCase() === currentTitle) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }, [notes, activeNote]);
+
+    const getBacklinkSnippet = (content, targetTitle) => {
+        if (!content || !targetTitle) return '';
+        const regex = new RegExp(`\\[\\[(${targetTitle})\\]\\]`, 'i');
+        const match = content.match(regex);
+        if (!match) return '';
+
+        const index = match.index;
+        const start = Math.max(0, index - 40);
+        const end = Math.min(content.length, index + match[0].length + 40);
+
+        let snippet = content.substring(start, end);
+        if (start > 0) snippet = '...' + snippet;
+        if (end < content.length) snippet = snippet + '...';
+
+        return snippet;
+    };
+
+    const renderBacklinkSnippet = (content, targetTitle) => {
+        const snippet = getBacklinkSnippet(content, targetTitle);
+        if (!snippet) return '';
+
+        const parts = snippet.split(new RegExp(`(\\[\\[${targetTitle}\\]\\])`, 'gi'));
+        return parts.map((part, i) => {
+            if (part.toLowerCase() === `[[${targetTitle.toLowerCase()}]]`) {
+                return (
+                    <mark
+                        key={i}
+                        style={{
+                            background: 'rgba(59, 130, 246, 0.25)',
+                            color: 'var(--primary-color)',
+                            padding: '0 2px',
+                            borderRadius: '2px',
+                            fontWeight: 500,
+                        }}
+                    >
+                        {part}
+                    </mark>
+                );
+            }
+            return part;
+        });
+    };
 
     // Calculate word, character, line count, and reading time
     const { wordCount, charCount, lineCount, readingTime } = useMemo(() => {
@@ -186,6 +252,53 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         }, 0);
     }, [activeNote?.content, slashMenu.pos, onEditField]);
 
+    const filteredWikiNotes = useMemo(() => {
+        const f = wikiMenu.filter.toLowerCase();
+        const matches = notes.filter(n => n.title.toLowerCase().includes(f));
+        
+        const exactExists = notes.some(n => n.title.toLowerCase() === f);
+        if (f.trim() && !exactExists) {
+            return [...matches, { id: 'create-new', title: `Create new note: "${wikiMenu.filter.trim()}"`, isCreationOption: true, newTitle: wikiMenu.filter.trim() }];
+        }
+        return matches;
+    }, [notes, wikiMenu.filter]);
+
+    const insertWikiLink = useCallback(async (option) => {
+        const textarea = textareaRef.current;
+        if (!textarea) return;
+
+        const text = activeNote.content;
+        const startPos = wikiMenu.pos;
+        const endPos = textarea.selectionStart;
+
+        const before = text.substring(0, startPos);
+        const after = text.substring(endPos);
+
+        let targetTitle = '';
+        if (option.isCreationOption) {
+            const newNote = await onCreateNote('blank', null, option.newTitle);
+            if (newNote) {
+                targetTitle = newNote.title;
+            } else {
+                targetTitle = option.newTitle;
+            }
+        } else {
+            targetTitle = option.title;
+        }
+
+        const insertText = targetTitle + ']]';
+        const newText = before + insertText + after;
+        const cursorPos = startPos + insertText.length;
+
+        onEditField('content', newText);
+        setWikiMenu({ show: false, filter: '', index: 0, pos: 0 });
+
+        setTimeout(() => {
+            textarea.focus();
+            textarea.setSelectionRange(cursorPos, cursorPos);
+        }, 0);
+    }, [activeNote?.content, wikiMenu.pos, onEditField, onCreateNote]);
+
     const handleContentChange = useCallback((e) => {
         const textarea = e.target;
         const value = textarea.value;
@@ -203,12 +316,24 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             return;
         }
 
+        if (wikiMenu.show) {
+            const typed = value.substring(wikiMenu.pos, cursorPos);
+            if (typed.includes('\n') || typed.includes(']') || cursorPos <= wikiMenu.pos) {
+                setWikiMenu({ show: false, filter: '', index: 0, pos: 0 });
+            } else {
+                setWikiMenu(prev => ({ ...prev, filter: typed, index: 0 }));
+            }
+            return;
+        }
+
         const lineStart = value.lastIndexOf('\n', cursorPos - 2) + 1;
         const lineBeforeCursor = value.substring(lineStart, cursorPos);
-        if (lineBeforeCursor === '/' && noteFormat === 'markdown') {
+        if (lineBeforeCursor.endsWith('[[') && noteFormat === 'markdown') {
+            setWikiMenu({ show: true, filter: '', index: 0, pos: cursorPos });
+        } else if (lineBeforeCursor === '/' && noteFormat === 'markdown') {
             setSlashMenu({ show: true, filter: '', index: 0, pos: cursorPos - 1 });
         }
-    }, [slashMenu.show, slashMenu.pos, noteFormat, onEditField]);
+    }, [slashMenu.show, slashMenu.pos, wikiMenu.show, wikiMenu.pos, noteFormat, onEditField]);
 
     const handleSlashKeyDown = useCallback((e) => {
         if (!slashMenu.show) return false;
@@ -238,6 +363,35 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         }
         return false;
     }, [slashMenu, filteredSlashCommands, insertSlashCommand]);
+
+    const handleWikiKeyDown = useCallback((e) => {
+        if (!wikiMenu.show) return false;
+        const opts = filteredWikiNotes;
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setWikiMenu(prev => ({ ...prev, index: opts.length > 0 ? (prev.index + 1) % opts.length : 0 }));
+            return true;
+        }
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setWikiMenu(prev => ({ ...prev, index: opts.length > 0 ? (prev.index - 1 + opts.length) % opts.length : 0 }));
+            return true;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            if (opts.length > 0) {
+                insertWikiLink(opts[wikiMenu.index] || opts[0]);
+            }
+            return true;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            setWikiMenu({ show: false, filter: '', index: 0, pos: 0 });
+            return true;
+        }
+        return false;
+    }, [wikiMenu, filteredWikiNotes, insertWikiLink]);
 
     const [isDragging, setIsDragging] = useState(false);
 
@@ -852,6 +1006,20 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     >
                         <Share2 size={18} />
                     </button>
+                    <button
+                        className={`icon-btn ${isLocked ? 'active' : ''}`}
+                        onClick={onLockNote}
+                        title={isLocked ? 'Unlock Note' : 'Lock Note'}
+                    >
+                        {isLocked ? <Lock size={18} /> : <Unlock size={18} />}
+                    </button>
+                    <button
+                        className={`icon-btn ${showBacklinks ? 'active' : ''}`}
+                        onClick={() => setShowBacklinks(prev => !prev)}
+                        title="Toggle Backlinks Panel"
+                    >
+                        <Link size={18} />
+                    </button>
                     {!isMobile && (
                         <>
                             <button
@@ -888,7 +1056,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     padding: '8px 16px',
                     borderBottom: '1px solid var(--border-subtle)',
                     background: 'var(--glass-bg)',
-                    overflowX: 'auto',
+                    overflow: showTablePicker ? 'visible' : 'auto',
                     WebkitOverflowScrolling: 'touch',
                     flexShrink: 0,
                 }}>
@@ -1066,6 +1234,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             onChange={handleContentChange}
                             onKeyDown={(e) => {
                                 if (handleSlashKeyDown(e)) return;
+                                if (handleWikiKeyDown(e)) return;
                             }}
                             onPaste={handlePaste}
                             onDragOver={(e) => {
@@ -1140,6 +1309,36 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 ))}
                             </div>
                         )}
+                        {wikiMenu.show && filteredWikiNotes.length > 0 && (
+                            <div
+                                ref={wikiMenuRef}
+                                className="slash-menu"
+                                style={{
+                                    position: 'absolute',
+                                    top: '60px',
+                                    left: '32px',
+                                }}
+                            >
+                                <div className="slash-menu-header">Link Note</div>
+                                {filteredWikiNotes.map((opt, i) => (
+                                    <button
+                                        key={opt.id}
+                                        className={`slash-menu-item ${i === wikiMenu.index ? 'active' : ''}`}
+                                        onMouseDown={(e) => {
+                                            e.preventDefault();
+                                            insertWikiLink(opt);
+                                        }}
+                                        onMouseEnter={() => setWikiMenu(prev => ({ ...prev, index: i }))}
+                                    >
+                                        <FileText size={16} />
+                                        <div className="slash-menu-item-text">
+                                            <span className="slash-menu-item-label">{opt.title}</span>
+                                            {opt.isCreationOption && <span className="slash-menu-item-desc">Creates a new note with this title</span>}
+                                        </div>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -1169,6 +1368,72 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     </div>
                 )}
             </div>
+
+            {showBacklinks && (
+                <div 
+                    className="backlinks-panel" 
+                    style={{
+                        borderTop: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-sidebar)',
+                        maxHeight: '220px',
+                        overflowY: 'auto',
+                        padding: '16px 24px',
+                        flexShrink: 0,
+                    }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Link size={14} color="var(--primary-color)" />
+                            <span>Backlinks ({backlinks.length})</span>
+                        </div>
+                        <button
+                            className="icon-btn"
+                            onClick={() => setShowBacklinks(false)}
+                            style={{ padding: '2px' }}
+                            title="Close Panel"
+                        >
+                            <X size={14} />
+                        </button>
+                    </div>
+                    {backlinks.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                            No other notes link to this note.
+                        </div>
+                    ) : (
+                        <div 
+                            style={{ 
+                                display: 'grid', 
+                                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', 
+                                gap: '12px',
+                                paddingBottom: '8px'
+                            }}
+                        >
+                            {backlinks.map(link => (
+                                <div
+                                    key={link.id}
+                                    onClick={() => onNavigateToNote(link.id)}
+                                    style={{
+                                        padding: '10px 12px',
+                                        borderRadius: '6px',
+                                        background: 'var(--bg-card)',
+                                        border: '1px solid var(--border-subtle)',
+                                        cursor: 'pointer',
+                                        transition: 'all 0.2s',
+                                    }}
+                                    className="backlink-item"
+                                >
+                                    <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--primary-color)', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        {link.title}
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                                        {renderBacklinkSnippet(link.content, activeNote.title)}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Status Bar */}
             <div style={{

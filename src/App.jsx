@@ -7,12 +7,15 @@ import WelcomeScreen from './components/WelcomeScreen';
 import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
-import { initDB, getAllNotes, createNewNote, saveNote, deleteNote } from './lib/storage';
+import LockModal from './components/LockModal';
+import { initDB, getAllNotes, createNewNote, saveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive } from './lib/storage';
 import { isShareRoute } from './lib/sharing';
+import { encryptContent, decryptContent } from './lib/crypto';
 import Modal from './components/Modal';
 
 function App() {
   const [notes, setNotes] = useState([]);
+  const [folders, setFolders] = useState([]);
   const [activeNoteId, setActiveNoteId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
@@ -29,12 +32,19 @@ function App() {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState(null);
 
+  const [isDeleteFolderModalOpen, setIsDeleteFolderModalOpen] = useState(false);
+  const [folderToDelete, setFolderToDelete] = useState(null);
+
   const [viewingSharedNote, setViewingSharedNote] = useState(isShareRoute());
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
 
   // Tags Filter State
   const [selectedTag, setSelectedTag] = useState(null);
+
+  // Lock Modal State
+  const [isLockModalOpen, setIsLockModalOpen] = useState(false);
+  const [lockMode, setLockMode] = useState('lock');
 
   // Handle window resize for mobile detection
   useEffect(() => {
@@ -85,35 +95,47 @@ function App() {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   }, []);
 
-  // Load notes on mount
+  // Load notes and folders on mount
   useEffect(() => {
-    const loadNotes = async () => {
+    const loadData = async () => {
       try {
         await initDB();
         const savedNotes = await getAllNotes();
+        const savedFolders = await getAllFolders();
         savedNotes.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
         setNotes(savedNotes);
+        setFolders(savedFolders);
         if (savedNotes.length > 0) {
           setActiveNoteId(savedNotes[0].id);
         }
       } catch (err) {
-        console.error("Failed to load notes", err);
+        console.error("Failed to load notes & folders", err);
       } finally {
         setLoading(false);
       }
     };
-    loadNotes();
+    loadData();
   }, []);
 
-  const handleCreateNote = useCallback(async (template = 'blank') => {
+  const handleCreateNote = useCallback(async (template = 'blank', folderId = null, customTitle = null) => {
     try {
-      const newNote = await createNewNote('markdown', template);
+      let newNote = await createNewNote('markdown', template);
+      if (folderId || customTitle) {
+        newNote = {
+          ...newNote,
+          ...(folderId ? { folderId } : {}),
+          ...(customTitle ? { title: customTitle, content: `# ${customTitle}\n\nStart writing here...` } : {})
+        };
+        await saveNote(newNote);
+      }
       setNotes(prev => [newNote, ...prev]);
       setActiveNoteId(newNote.id);
       setShowAbout(false);
       if (window.innerWidth < 768) setSidebarOpen(false);
+      return newNote;
     } catch (err) {
       console.error("Failed to create note:", err);
+      return null;
     }
   }, []);
 
@@ -248,6 +270,144 @@ function App() {
     }
   };
 
+  // Folder Handlers
+  const handleCreateFolder = useCallback(async (name = 'New Folder', parentId = null) => {
+    try {
+      const newFolder = await createNewFolder(name, parentId);
+      setFolders(prev => [...prev, newFolder]);
+      return newFolder;
+    } catch (err) {
+      console.error("Failed to create folder:", err);
+    }
+  }, []);
+
+  const handleRenameFolder = useCallback(async (folderId, newName) => {
+    try {
+      const folder = folders.find(f => f.id === folderId);
+      if (folder) {
+        const updated = { ...folder, name: newName };
+        await saveFolder(updated);
+        setFolders(prev => prev.map(f => f.id === folderId ? updated : f));
+      }
+    } catch (err) {
+      console.error("Failed to rename folder:", err);
+    }
+  }, [folders]);
+
+  const handleDeleteFolder = useCallback((folderId) => {
+    setFolderToDelete(folderId);
+    setIsDeleteFolderModalOpen(true);
+  }, []);
+
+  const confirmDeleteFolder = async () => {
+    if (folderToDelete) {
+      try {
+        const deletedIds = await deleteFolderRecursive(folderToDelete);
+        const deletedSet = new Set(deletedIds);
+        
+        // Remove deleted folders from state
+        setFolders(prev => prev.filter(f => !deletedSet.has(f.id)));
+        
+        // Remove notes belonging to deleted folders
+        setNotes(prev => {
+          const remainingNotes = prev.filter(n => !n.folderId || !deletedSet.has(n.folderId));
+          if (activeNoteId && prev.find(n => n.id === activeNoteId && n.folderId && deletedSet.has(n.folderId))) {
+            setActiveNoteId(remainingNotes.length > 0 ? remainingNotes[0].id : null);
+          }
+          return remainingNotes;
+        });
+      } catch (err) {
+        console.error("Failed to delete folder:", err);
+      } finally {
+        setIsDeleteFolderModalOpen(false);
+        setFolderToDelete(null);
+      }
+    }
+  };
+
+  const handleMoveNote = useCallback(async (noteId, folderId) => {
+    try {
+      const note = notes.find(n => n.id === noteId);
+      if (note) {
+        const updatedNote = { ...note, folderId, updatedAt: new Date().toISOString() };
+        setNotes(prev => prev.map(n => n.id === noteId ? updatedNote : n));
+        await saveNote(updatedNote);
+      }
+    } catch (err) {
+      console.error("Failed to move note:", err);
+    }
+  }, [notes]);
+
+  const handleMoveFolder = useCallback(async (folderId, parentId) => {
+    try {
+      if (folderId === parentId) return;
+      
+      const isDescendant = (parent, childId) => {
+        if (!parent) return false;
+        if (parent.parentId === childId) return true;
+        const parentFolder = folders.find(f => f.id === parent.parentId);
+        return isDescendant(parentFolder, childId);
+      };
+      
+      const targetParent = folders.find(f => f.id === parentId);
+      if (isDescendant(targetParent, folderId)) {
+        alert("Cannot move a folder inside one of its subfolders.");
+        return;
+      }
+      
+      const folder = folders.find(f => f.id === folderId);
+      if (folder) {
+        const updated = { ...folder, parentId, updatedAt: new Date().toISOString() };
+        setFolders(prev => prev.map(f => f.id === folderId ? updated : f));
+        await saveFolder(updated);
+      }
+    } catch (err) {
+      console.error("Failed to move folder:", err);
+    }
+  }, [folders]);
+
+  const handleExportFolder = useCallback((folderId) => {
+    const folder = folders.find(f => f.id === folderId);
+    if (!folder) return;
+
+    const getSubfolderIds = (id) => {
+      const ids = [id];
+      let queue = [id];
+      while (queue.length > 0) {
+        const current = queue.shift();
+        const children = folders.filter(f => f.parentId === current);
+        children.forEach(c => {
+          ids.push(c.id);
+          queue.push(c.id);
+        });
+      }
+      return new Set(ids);
+    };
+
+    const targetFolderIds = getSubfolderIds(folderId);
+    const folderNotes = notes.filter(n => n.folderId && targetFolderIds.has(n.folderId));
+
+    const exportData = {
+      version: '1.0',
+      exportedAt: new Date().toISOString(),
+      folderName: folder.name,
+      folders: folders.filter(f => targetFolderIds.has(f.id)).map(({ id, name, parentId, createdAt, updatedAt }) => ({
+        id, name, parentId, createdAt, updatedAt
+      })),
+      notes: folderNotes.map(({ id, title, content, format, pinned, tags, folderId, createdAt, updatedAt }) => ({
+        id, title, content, format, pinned, tags: tags || [], folderId, createdAt, updatedAt
+      }))
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `zenmark-folder-${folder.name.replace(/[^a-z0-9]/gi, '_').toLowerCase()}-${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }, [notes, folders]);
+
   const handleDownload = (note, format) => {
     const safeTitle = note.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'note';
 
@@ -340,13 +500,68 @@ function App() {
   // Focus mode state
   const [focusMode, setFocusMode] = useState(false);
   const toggleFocusMode = useCallback(() => {
-    setFocusMode(prev => !prev);
-    if (!focusMode) {
-      setSidebarVisible(false);
-    }
-  }, [focusMode]);
+    setFocusMode(prev => {
+      const newFocusMode = !prev;
+      if (newFocusMode) {
+        setSidebarVisible(false);
+      }
+      return newFocusMode;
+    });
+  }, []);
 
   const activeNote = notes.find(n => n.id === activeNoteId);
+
+  // Lock/Unlock note handlers
+  const handleLockNote = useCallback(() => {
+    if (!activeNote) return;
+    if (activeNote.locked) {
+      setLockMode('unlock');
+    } else {
+      setLockMode('lock');
+    }
+    setIsLockModalOpen(true);
+  }, [activeNote]);
+
+  const handleLockSubmit = useCallback(async (password) => {
+    if (!activeNote) return;
+    try {
+      if (lockMode === 'lock') {
+        // Encrypt the note content
+        const encrypted = await encryptContent(activeNote.content, password);
+        const lockedNote = {
+          ...activeNote,
+          content: encrypted,
+          locked: true,
+          lockedTitle: activeNote.title,
+          title: `🔒 ${activeNote.title}`,
+          updatedAt: new Date().toISOString(),
+        };
+        setNotes(prev => prev.map(n => n.id === lockedNote.id ? lockedNote : n));
+        await saveNote(lockedNote);
+      } else {
+        // Decrypt the note content
+        const decrypted = await decryptContent(activeNote.content, password);
+        if (decrypted === null) {
+          alert('Wrong password. Please try again.');
+          return;
+        }
+        const unlockedNote = {
+          ...activeNote,
+          content: decrypted,
+          locked: false,
+          title: activeNote.lockedTitle || activeNote.title.replace(/^🔒\s*/, ''),
+          lockedTitle: undefined,
+          updatedAt: new Date().toISOString(),
+        };
+        setNotes(prev => prev.map(n => n.id === unlockedNote.id ? unlockedNote : n));
+        await saveNote(unlockedNote);
+      }
+      setIsLockModalOpen(false);
+    } catch (err) {
+      console.error('Lock/unlock failed:', err);
+      alert('Operation failed. Please try again.');
+    }
+  }, [activeNote, lockMode]);
 
   // Handle saving a shared note to user's notes
   const handleSaveSharedNote = useCallback(async (noteData) => {
@@ -408,6 +623,7 @@ function App() {
         >
           <Sidebar
             notes={notes}
+            folders={folders}
             activeNoteId={activeNoteId}
             onSelectNote={(id) => {
               setActiveNoteId(id);
@@ -426,6 +642,12 @@ function App() {
             isMobile={isMobile}
             selectedTag={selectedTag}
             onSelectTag={setSelectedTag}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onMoveNote={handleMoveNote}
+            onMoveFolder={handleMoveFolder}
+            onExportFolder={handleExportFolder}
           />
         </div>
       )}
@@ -467,6 +689,9 @@ function App() {
             setActiveNoteId(noteId);
             if (isMobile) setSidebarOpen(false);
           }}
+          onLockNote={handleLockNote}
+          isLocked={activeNote?.locked || false}
+          onCreateNote={handleCreateNote}
         />
       )}
 
@@ -474,6 +699,13 @@ function App() {
         isOpen={isShareModalOpen}
         onClose={() => setIsShareModalOpen(false)}
         note={activeNote}
+      />
+
+      <LockModal
+        isOpen={isLockModalOpen}
+        onClose={() => setIsLockModalOpen(false)}
+        mode={lockMode}
+        onSubmit={handleLockSubmit}
       />
 
       <ShortcutsModal
@@ -494,6 +726,20 @@ function App() {
         }
       >
         <p>Are you sure you want to delete this note? This action cannot be undone.</p>
+      </Modal>
+
+      <Modal
+        isOpen={isDeleteFolderModalOpen}
+        onClose={() => setIsDeleteFolderModalOpen(false)}
+        title="Delete Folder"
+        actions={
+          <>
+            <button className="btn-secondary" onClick={() => setIsDeleteFolderModalOpen(false)}>Cancel</button>
+            <button className="btn-danger" onClick={confirmDeleteFolder}>Delete</button>
+          </>
+        }
+      >
+        <p>Are you sure you want to delete this folder? This will also delete all subfolders and notes inside them. This action cannot be undone.</p>
       </Modal>
 
       <Modal
