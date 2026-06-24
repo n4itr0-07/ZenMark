@@ -4,7 +4,7 @@ const DB_NAME = 'zenmark-db';
 const STORE_NAME = 'notes';
 
 export const initDB = async () => {
-    const db = await openDB(DB_NAME, 3, {
+    const db = await openDB(DB_NAME, 4, {
         upgrade(db, oldVersion, _newVersion, transaction) {
             if (!db.objectStoreNames.contains(STORE_NAME)) {
                 const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
@@ -18,6 +18,10 @@ export const initDB = async () => {
             }
             if (!db.objectStoreNames.contains('folders')) {
                 db.createObjectStore('folders', { keyPath: 'id' });
+            }
+            if (!db.objectStoreNames.contains('history')) {
+                const historyStore = db.createObjectStore('history', { keyPath: 'id' });
+                historyStore.createIndex('noteId', 'noteId');
             }
         },
     });
@@ -43,7 +47,6 @@ export const getNote = async (id) => {
 
 export const saveNote = async (note) => {
     const db = await initDB();
-    // Ensure note has an id and timestamps
     const now = new Date().toISOString();
     const noteToSave = {
         ...note,
@@ -51,12 +54,18 @@ export const saveNote = async (note) => {
         createdAt: note.createdAt || now,
     };
     await db.put(STORE_NAME, noteToSave);
+    
+    if (!noteToSave.locked && !noteToSave.deletedAt && noteToSave.content) {
+        saveHistorySnapshot(noteToSave.id, noteToSave.title, noteToSave.content).catch(console.error);
+    }
+    
     return noteToSave;
 };
 
 export const deleteNote = async (id) => {
     const db = await initDB();
     await db.delete(STORE_NAME, id);
+    await deleteNoteHistory(id);
 };
 
 const generateUUID = () => {
@@ -349,5 +358,55 @@ export const deleteFolderRecursive = async (folderId) => {
 
     await tx.done;
     return Array.from(foldersToDelete);
+};
+
+export const getNoteHistory = async (noteId) => {
+    const db = await initDB();
+    const tx = db.transaction('history', 'readonly');
+    const store = tx.objectStore('history');
+    const index = store.index('noteId');
+    const snapshots = await index.getAll(noteId);
+    snapshots.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    return snapshots;
+};
+
+export const saveHistorySnapshot = async (noteId, title, content) => {
+    if (!noteId || !content) return;
+    const db = await initDB();
+    const tx = db.transaction('history', 'readwrite');
+    const store = tx.objectStore('history');
+    const index = store.index('noteId');
+    const snapshots = await index.getAll(noteId);
+    
+    snapshots.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    
+    const latest = snapshots[0];
+    const now = new Date();
+    const fiveMinsMs = 5 * 60 * 1000;
+    
+    if (!latest || (now - new Date(latest.timestamp) > fiveMinsMs && latest.content !== content)) {
+        const snapshot = {
+            id: generateUUID(),
+            noteId,
+            title,
+            content,
+            timestamp: now.toISOString()
+        };
+        await store.put(snapshot);
+    }
+    await tx.done;
+};
+
+export const deleteNoteHistory = async (noteId) => {
+    const db = await initDB();
+    const tx = db.transaction('history', 'readwrite');
+    const store = tx.objectStore('history');
+    const index = store.index('noteId');
+    const snapshots = await index.getAll(noteId);
+    
+    for (const snapshot of snapshots) {
+        await store.delete(snapshot.id);
+    }
+    await tx.done;
 };
 

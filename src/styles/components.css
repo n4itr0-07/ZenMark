@@ -606,3 +606,85 @@
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
 }
+
+/* Sidebar Tab switchers */
+.sidebar-tab {
+    opacity: 0.7;
+}
+
+.sidebar-tab:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+/* Tasks list layout styling */
+.task-item-row {
+    transition: all 0.2s ease;
+}
+
+.task-item-row:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.task-note-title {
+    opacity: 0.85;
+    transition: opacity 0.2s ease;
+}
+
+.task-note-title:hover {
+    opacity: 1;
+}
+
+/* Trash items visual design */
+.file-item.trashed {
+    opacity: 0.65;
+    background: transparent;
+    border: 1px transparent;
+}
+
+.file-item.trashed:hover {
+    background: rgba(239, 68, 68, 0.05);
+    opacity: 1;
+}
+
+/* Trash notice banner */
+.trash-banner {
+    animation: slideDown 0.25s ease-out;
+}
+
+@keyframes slideDown {
+    from {
+        transform: translateY(-100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+/* Version history drawer item */
+.backlink-card {
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.backlink-card:hover {
+    border-color: var(--primary-color) !important;
+    transform: translateY(-1px);
+}
+
+/* Task Badge animation */
+.task-count-badge {
+    animation: popIn 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+@keyframes popIn {
+    0% {
+        transform: scale(0.6);
+        opacity: 0;
+    }
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}

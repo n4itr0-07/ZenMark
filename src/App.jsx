@@ -8,7 +8,7 @@ import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
 import LockModal from './components/LockModal';
-import { initDB, getAllNotes, createNewNote, saveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive } from './lib/storage';
+import { initDB, getAllNotes, createNewNote, saveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive, getNoteHistory } from './lib/storage';
 import { isShareRoute } from './lib/sharing';
 import { encryptContent, decryptContent } from './lib/crypto';
 import Modal from './components/Modal';
@@ -102,11 +102,29 @@ function App() {
         await initDB();
         const savedNotes = await getAllNotes();
         const savedFolders = await getAllFolders();
-        savedNotes.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-        setNotes(savedNotes);
+        
+        // Auto-purge trash notes older than 30 days
+        const now = new Date();
+        const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+        const notesToKeep = [];
+        for (const note of savedNotes) {
+          if (note.deletedAt) {
+            const deletedDate = new Date(note.deletedAt);
+            if (now - deletedDate > thirtyDaysMs) {
+              await deleteNote(note.id);
+              continue;
+            }
+          }
+          notesToKeep.push(note);
+        }
+
+        notesToKeep.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+        setNotes(notesToKeep);
         setFolders(savedFolders);
-        if (savedNotes.length > 0) {
-          setActiveNoteId(savedNotes[0].id);
+        
+        const firstActive = notesToKeep.find(n => !n.deletedAt);
+        if (firstActive) {
+          setActiveNoteId(firstActive.id);
         }
       } catch (err) {
         console.error("Failed to load notes & folders", err);
@@ -259,16 +277,42 @@ function App() {
 
   const confirmDelete = async () => {
     if (noteToDelete) {
-      await deleteNote(noteToDelete);
-      const newNotes = notes.filter(n => n.id !== noteToDelete);
-      setNotes(newNotes);
-      if (activeNoteId === noteToDelete) {
-        setActiveNoteId(newNotes.length > 0 ? newNotes[0].id : null);
+      const note = notes.find(n => n.id === noteToDelete);
+      if (note) {
+        if (note.deletedAt) {
+          await deleteNote(noteToDelete);
+          const newNotes = notes.filter(n => n.id !== noteToDelete);
+          setNotes(newNotes);
+          if (activeNoteId === noteToDelete) {
+            const firstActive = newNotes.find(n => !n.deletedAt);
+            setActiveNoteId(firstActive ? firstActive.id : null);
+          }
+        } else {
+          const trashedNote = { ...note, deletedAt: new Date().toISOString(), pinned: false };
+          await saveNote(trashedNote);
+          const newNotes = notes.map(n => n.id === noteToDelete ? trashedNote : n);
+          setNotes(newNotes);
+          if (activeNoteId === noteToDelete) {
+            const firstActive = newNotes.find(n => !n.deletedAt);
+            setActiveNoteId(firstActive ? firstActive.id : null);
+          }
+        }
       }
       setIsDeleteModalOpen(false);
       setNoteToDelete(null);
     }
   };
+
+  const handleRestoreNote = useCallback(async (noteId) => {
+    const note = notes.find(n => n.id === noteId);
+    if (note) {
+      const restored = { ...note };
+      delete restored.deletedAt;
+      await saveNote(restored);
+      setNotes(prev => prev.map(n => n.id === noteId ? restored : n));
+      setActiveNoteId(noteId);
+    }
+  }, [notes]);
 
   // Folder Handlers
   const handleCreateFolder = useCallback(async (name = 'New Folder', parentId = null) => {
@@ -648,6 +692,8 @@ function App() {
             onMoveNote={handleMoveNote}
             onMoveFolder={handleMoveFolder}
             onExportFolder={handleExportFolder}
+            onRestoreNote={handleRestoreNote}
+            onUpdateNote={handleUpdateNote}
           />
         </div>
       )}
@@ -692,6 +738,8 @@ function App() {
           onLockNote={handleLockNote}
           isLocked={activeNote?.locked || false}
           onCreateNote={handleCreateNote}
+          onRestoreNote={handleRestoreNote}
+          onDeleteNote={handleDeleteNote}
         />
       )}
 

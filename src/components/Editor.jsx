@@ -3,11 +3,12 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, HelpCircle, FileText } from 'lucide-react';
+import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, HelpCircle, FileText, Clock, RotateCcw, Trash2 } from 'lucide-react';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import Mermaid from './Mermaid';
+import { getNoteHistory } from '../lib/storage';
 
 const TAG_COLORS = [
     '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b',
@@ -35,7 +36,7 @@ const SLASH_COMMANDS = [
     { id: 'link', icon: Link, label: 'Link', desc: 'Hyperlink', insert: '[link text](url)' },
 ];
 
-const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts, notes = [], onNavigateToNote, onLockNote, isLocked = false, onCreateNote }) => {
+const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts, notes = [], onNavigateToNote, onLockNote, isLocked = false, onCreateNote, onRestoreNote, onDeleteNote }) => {
     const [viewMode, setViewMode] = useState('split');
     const [copiedCode, setCopiedCode] = useState(null);
     const [tagInput, setTagInput] = useState('');
@@ -53,7 +54,129 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
 
     const [slashMenu, setSlashMenu] = useState({ show: false, filter: '', index: 0, pos: 0 });
     const [wikiMenu, setWikiMenu] = useState({ show: false, filter: '', index: 0, pos: 0 });
-    const [showBacklinks, setShowBacklinks] = useState(false);
+    const [showBottomPanel, setShowBottomPanel] = useState(false);
+    const [bottomPanelTab, setBottomPanelTab] = useState('backlinks');
+    const [historySnapshots, setHistorySnapshots] = useState([]);
+    const [compareSnapshot, setCompareSnapshot] = useState(null);
+    const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+
+    useEffect(() => {
+        if (!activeNote || !activeNote.id) {
+            setHistorySnapshots([]);
+            return;
+        }
+        
+        let active = true;
+        const loadHistory = async () => {
+            try {
+                const snapshots = await getNoteHistory(activeNote.id);
+                if (active) {
+                    setHistorySnapshots(snapshots);
+                }
+            } catch (err) {
+                console.error("Failed to load note history", err);
+            }
+        };
+        loadHistory();
+        return () => { active = false; };
+    }, [activeNote?.id, showBottomPanel, bottomPanelTab]);
+
+    const handleCompareHistory = (snapshot) => {
+        setCompareSnapshot(snapshot);
+        setIsCompareModalOpen(true);
+    };
+
+    const handleToggleCheckbox = (index) => {
+        if (!activeNote || activeNote.deletedAt) return;
+        
+        const lines = activeNote.content.split('\n');
+        let currentIndex = 0;
+        let inCodeBlock = false;
+        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
+        
+        const newLines = lines.map(line => {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('```')) {
+                inCodeBlock = !inCodeBlock;
+            }
+            
+            if (!inCodeBlock) {
+                const match = line.match(checkboxRegex);
+                if (match) {
+                    if (currentIndex === index) {
+                        const currentStatus = match[3];
+                        const newStatus = (currentStatus === ' ' || currentStatus === '') ? 'x' : ' ';
+                        line = `${match[1]}${newStatus}${match[4]}`;
+                    }
+                    currentIndex++;
+                }
+            }
+            return line;
+        });
+        
+        onUpdateNote({
+            ...activeNote,
+            content: newLines.join('\n')
+        });
+    };
+
+    const computeLineDiff = (oldText, newText) => {
+        const oldLines = oldText ? oldText.split('\n') : [];
+        const newLines = newText ? newText.split('\n') : [];
+        
+        const m = oldLines.length;
+        const n = newLines.length;
+        
+        if (m * n > 1500000) {
+            const diff = [];
+            const maxLen = Math.max(m, n);
+            for (let idx = 0; idx < maxLen; idx++) {
+                if (idx < m && idx < n) {
+                    if (oldLines[idx] === newLines[idx]) {
+                        diff.push({ type: 'unchanged', text: oldLines[idx] });
+                    } else {
+                        diff.push({ type: 'removed', text: oldLines[idx] });
+                        diff.push({ type: 'added', text: newLines[idx] });
+                    }
+                } else if (idx < m) {
+                    diff.push({ type: 'removed', text: oldLines[idx] });
+                } else {
+                    diff.push({ type: 'added', text: newLines[idx] });
+                }
+            }
+            return diff;
+        }
+        
+        const dp = Array(m + 1).fill(null).map(() => Array(n + 1).fill(0));
+        
+        for (let i = 1; i <= m; i++) {
+            for (let j = 1; j <= n; j++) {
+                if (oldLines[i - 1] === newLines[j - 1]) {
+                    dp[i][j] = dp[i - 1][j - 1] + 1;
+                } else {
+                    dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+                }
+            }
+        }
+        
+        const diff = [];
+        let i = m, j = n;
+        while (i > 0 || j > 0) {
+            if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
+                diff.unshift({ type: 'unchanged', text: oldLines[i - 1] });
+                i--;
+                j--;
+            } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+                diff.unshift({ type: 'added', text: newLines[j - 1] });
+                j--;
+            } else {
+                diff.unshift({ type: 'removed', text: oldLines[i - 1] });
+                i--;
+            }
+        }
+        
+        return diff;
+    };
 
     const backlinks = useMemo(() => {
         if (!activeNote || !activeNote.title) return [];
@@ -741,6 +864,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     };
 
     let codeBlockCounter = 0;
+    let checkboxCounter = 0;
 
     const markdownComponents = {
         code({ node, inline, className, children, ...props }) {
@@ -918,15 +1042,18 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         // Strikethrough
         del: ({ children }) => <del style={{ textDecoration: 'line-through', color: 'var(--text-muted)' }}>{children}</del>,
         // Task lists
-        input: ({ checked, ...props }) => (
-            <input
-                type="checkbox"
-                checked={checked}
-                readOnly
-                style={{ marginRight: '8px' }}
-                {...props}
-            />
-        ),
+        input: ({ checked, ...props }) => {
+            const index = checkboxCounter++;
+            return (
+                <input
+                    type="checkbox"
+                    checked={checked}
+                    style={{ marginRight: '8px', cursor: 'pointer' }}
+                    onChange={() => handleToggleCheckbox(index)}
+                    {...props}
+                />
+            );
+        },
         // Images
         img: ({ src, alt }) => <img src={src} alt={alt} style={{ maxWidth: '100%', borderRadius: '8px', margin: '1em 0' }} />,
     };
@@ -1014,11 +1141,32 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         {isLocked ? <Lock size={18} /> : <Unlock size={18} />}
                     </button>
                     <button
-                        className={`icon-btn ${showBacklinks ? 'active' : ''}`}
-                        onClick={() => setShowBacklinks(prev => !prev)}
+                        className={`icon-btn ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
+                        onClick={() => {
+                            if (showBottomPanel && bottomPanelTab === 'backlinks') {
+                                setShowBottomPanel(false);
+                            } else {
+                                setShowBottomPanel(true);
+                                setBottomPanelTab('backlinks');
+                            }
+                        }}
                         title="Toggle Backlinks Panel"
                     >
                         <Link size={18} />
+                    </button>
+                    <button
+                        className={`icon-btn ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
+                        onClick={() => {
+                            if (showBottomPanel && bottomPanelTab === 'history') {
+                                setShowBottomPanel(false);
+                            } else {
+                                setShowBottomPanel(true);
+                                setBottomPanelTab('history');
+                            }
+                        }}
+                        title="Version History"
+                    >
+                        <Clock size={18} />
                     </button>
                     {!isMobile && (
                         <>
@@ -1158,10 +1306,46 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                 </div>
             )}
 
+            {activeNote.deletedAt && (
+                <div className="trash-banner" style={{
+                    background: 'rgba(239, 68, 68, 0.15)',
+                    borderBottom: '1px solid rgba(239, 68, 68, 0.3)',
+                    padding: '10px 20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.9rem',
+                    flexShrink: 0
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Trash2 size={16} color="var(--danger)" />
+                        <span>This note is in the Trash. Edits are disabled.</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px' }}>
+                        <button 
+                            className="btn-secondary" 
+                            onClick={() => onRestoreNote(activeNote.id)}
+                            style={{ padding: '4px 12px', fontSize: '0.85rem', cursor: 'pointer' }}
+                        >
+                            Restore
+                        </button>
+                        <button 
+                            className="btn-danger" 
+                            onClick={() => onDeleteNote(activeNote.id)}
+                            style={{ padding: '4px 12px', fontSize: '0.85rem', cursor: 'pointer' }}
+                        >
+                            Delete Permanently
+                        </button>
+                    </div>
+                </div>
+            )}
+
             <div className="tag-bar">
                 <button
                     className={`icon-btn ${showTagInput ? 'active' : ''}`}
                     onClick={() => {
+                        if (activeNote.deletedAt) return;
                         setShowTagInput(!showTagInput);
                         if (!showTagInput) {
                             setTimeout(() => tagInputRef.current?.focus(), 50);
@@ -1169,19 +1353,22 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     }}
                     title="Tags"
                     style={{ flexShrink: 0 }}
+                    disabled={!!activeNote.deletedAt}
                 >
                     <Tag size={14} />
                 </button>
                 {noteTags.map(tag => (
                     <span key={tag} className="tag-chip" style={{ '--tag-color': getTagColor(tag) }}>
                         {tag}
-                        <button
-                            className="tag-remove"
-                            onClick={() => removeTag(tag)}
-                            aria-label={`Remove tag ${tag}`}
-                        >
-                            <X size={10} />
-                        </button>
+                        {!activeNote.deletedAt && (
+                            <button
+                                className="tag-remove"
+                                onClick={() => removeTag(tag)}
+                                aria-label={`Remove tag ${tag}`}
+                            >
+                                <X size={10} />
+                            </button>
+                        )}
                     </span>
                 ))}
                 {showTagInput && (
@@ -1200,7 +1387,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         maxLength={24}
                     />
                 )}
-                {!showTagInput && noteTags.length === 0 && (
+                {!showTagInput && noteTags.length === 0 && !activeNote.deletedAt && (
                     <span
                         style={{ fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}
                         onClick={() => {
@@ -1245,6 +1432,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             onDrop={handleDrop}
                             onScroll={handleEditorScroll}
                             placeholder={noteFormat === 'markdown' ? 'Type your markdown here... (try "/" for commands)' : 'Type your text here...'}
+                            readOnly={!!activeNote.deletedAt}
                             style={{
                                 width: '100%',
                                 flex: 1,
@@ -1369,69 +1557,292 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                 )}
             </div>
 
-            {showBacklinks && (
+            {showBottomPanel && (
                 <div 
-                    className="backlinks-panel" 
+                    className="bottom-drawer-panel" 
                     style={{
                         borderTop: '1px solid var(--border-subtle)',
                         background: 'var(--bg-sidebar)',
-                        maxHeight: '220px',
-                        overflowY: 'auto',
-                        padding: '16px 24px',
+                        maxHeight: '260px',
+                        display: 'flex',
+                        flexDirection: 'column',
                         flexShrink: 0,
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <Link size={14} color="var(--primary-color)" />
-                            <span>Backlinks ({backlinks.length})</span>
+                    {/* Panel Header with Tabs */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifycontent: 'space-between', padding: '8px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
+                        <div style={{ display: 'flex', gap: '16px' }}>
+                            <button
+                                onClick={() => setBottomPanelTab('backlinks')}
+                                style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    borderBottom: bottomPanelTab === 'backlinks' ? '2px solid var(--primary-color)' : '2px solid transparent',
+                                    color: bottomPanelTab === 'backlinks' ? 'var(--text-primary)' : 'var(--text-muted)',
+                                    padding: '6px 0',
+                                    fontSize: '0.85rem',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px'
+                                }}
+                            >
+                                <Link size={12} />
+                                Backlinks ({backlinks.length})
+                            </button>
+                            <button
+                                onClick={() => setBottomPanelTab('history')}
+                                style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    borderBottom: bottomPanelTab === 'history' ? '2px solid var(--primary-color)' : '2px solid transparent',
+                                    color: bottomPanelTab === 'history' ? 'var(--text-primary)' : 'var(--text-muted)',
+                                    padding: '6px 0',
+                                    fontSize: '0.85rem',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px'
+                                }}
+                            >
+                                <Clock size={12} />
+                                History ({historySnapshots.length})
+                            </button>
                         </div>
                         <button
                             className="icon-btn"
-                            onClick={() => setShowBacklinks(false)}
+                            onClick={() => setShowBottomPanel(false)}
                             style={{ padding: '2px' }}
                             title="Close Panel"
                         >
                             <X size={14} />
                         </button>
                     </div>
-                    {backlinks.length === 0 ? (
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                            No other notes link to this note.
-                        </div>
-                    ) : (
-                        <div 
-                            style={{ 
-                                display: 'grid', 
-                                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', 
-                                gap: '12px',
-                                paddingBottom: '8px'
-                            }}
-                        >
-                            {backlinks.map(link => (
-                                <div
-                                    key={link.id}
-                                    onClick={() => onNavigateToNote(link.id)}
-                                    style={{
-                                        padding: '10px 12px',
-                                        borderRadius: '6px',
-                                        background: 'var(--bg-card)',
-                                        border: '1px solid var(--border-subtle)',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s',
-                                    }}
-                                    className="backlink-item"
-                                >
-                                    <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--primary-color)', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                        {link.title}
-                                    </div>
-                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                                        {renderBacklinkSnippet(link.content, activeNote.title)}
-                                    </div>
+
+                    {/* Panel Content */}
+                    <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px' }}>
+                        {bottomPanelTab === 'backlinks' ? (
+                            backlinks.length === 0 ? (
+                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                    No other notes link to this note.
                                 </div>
-                            ))}
+                            ) : (
+                                <div 
+                                    style={{ 
+                                        display: 'grid', 
+                                        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', 
+                                        gap: '12px',
+                                        paddingBottom: '8px'
+                                    }}
+                                >
+                                    {backlinks.map(link => (
+                                        <div
+                                            key={link.id}
+                                            onClick={() => onNavigateToNote(link.id)}
+                                            style={{
+                                                padding: '10px 12px',
+                                                borderRadius: '6px',
+                                                background: 'var(--bg-card)',
+                                                border: '1px solid var(--border-subtle)',
+                                                cursor: 'pointer',
+                                                transition: 'all 0.2s',
+                                            }}
+                                            className="backlink-card"
+                                        >
+                                            <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px', color: 'var(--text-primary)' }}>
+                                                {link.title}
+                                            </div>
+                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.4 }}>
+                                                {renderBacklinkSnippet(link.content, activeNote.title)}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )
+                        ) : (
+                            /* History Tab */
+                            historySnapshots.length === 0 ? (
+                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                                    No version history snapshots available yet. Snapshots are auto-saved every 5 minutes when changes occur.
+                                </div>
+                            ) : (
+                                <div 
+                                    style={{ 
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '8px',
+                                        paddingBottom: '8px'
+                                    }}
+                                >
+                                    {historySnapshots.map(snapshot => (
+                                        <div
+                                            key={snapshot.id}
+                                            style={{
+                                                padding: '10px 16px',
+                                                borderRadius: '6px',
+                                                background: 'var(--bg-card)',
+                                                border: '1px solid var(--border-subtle)',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between'
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                                    {snapshot.title}
+                                                </span>
+                                                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                                    Saved on: {new Date(snapshot.timestamp).toLocaleString()}
+                                                </span>
+                                            </div>
+                                            <button
+                                                className="btn-secondary"
+                                                onClick={() => handleCompareHistory(snapshot)}
+                                                style={{ fontSize: '0.8rem', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                                            >
+                                                <Eye size={12} />
+                                                Compare
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Compare Modal */}
+            {isCompareModalOpen && compareSnapshot && (
+                <div style={{
+                    position: 'fixed',
+                    inset: 0,
+                    background: 'rgba(0, 0, 0, 0.6)',
+                    backdropFilter: 'blur(4px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 1000,
+                    padding: '20px'
+                }}>
+                    <div style={{
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '12px',
+                        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.4)',
+                        width: '90%',
+                        maxWidth: '800px',
+                        height: '80vh',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        overflow: 'hidden'
+                    }}>
+                        {/* Modal Header */}
+                        <div style={{
+                            padding: '16px 20px',
+                            borderBottom: '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexShrink: 0
+                        }}>
+                            <div>
+                                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    Compare with Snapshot
+                                </h3>
+                                <p style={{ margin: '4px 0 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                    Saved: {new Date(compareSnapshot.timestamp).toLocaleString()}
+                                </p>
+                            </div>
+                            <button
+                                className="icon-btn"
+                                onClick={() => { setIsCompareModalOpen(false); setCompareSnapshot(null); }}
+                                style={{ padding: '4px' }}
+                            >
+                                <X size={18} />
+                            </button>
                         </div>
-                    )}
+
+                        {/* Modal Content - Line Diff list */}
+                        <div style={{
+                            flex: 1,
+                            overflowY: 'auto',
+                            padding: '20px',
+                            background: 'var(--bg-editor)',
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '0.9rem',
+                            lineHeight: 1.5,
+                            whiteSpace: 'pre-wrap'
+                        }}>
+                            {computeLineDiff(compareSnapshot.content, activeNote.content).map((line, idx) => {
+                                let bgColor = 'transparent';
+                                let textColor = 'var(--text-primary)';
+                                let prefix = ' ';
+                                
+                                if (line.type === 'added') {
+                                    bgColor = 'rgba(16, 185, 129, 0.15)';
+                                    textColor = '#10b981';
+                                    prefix = '+';
+                                } else if (line.type === 'removed') {
+                                    bgColor = 'rgba(239, 68, 68, 0.15)';
+                                    textColor = '#ef4444';
+                                    prefix = '-';
+                                }
+                                
+                                return (
+                                    <div 
+                                        key={idx}
+                                        style={{
+                                            background: bgColor,
+                                            color: textColor,
+                                            padding: '2px 8px',
+                                            borderRadius: '2px',
+                                            display: 'flex',
+                                            gap: '8px'
+                                        }}
+                                    >
+                                        <span style={{ userSelect: 'none', opacity: 0.5, width: '12px' }}>{prefix}</span>
+                                        <span>{line.text}</span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div style={{
+                            padding: '16px 20px',
+                            borderTop: '1px solid var(--border-subtle)',
+                            display: 'flex',
+                            justifyContent: 'flex-end',
+                            gap: '12px',
+                            flexShrink: 0
+                        }}>
+                            <button
+                                className="btn-secondary"
+                                onClick={() => { setIsCompareModalOpen(false); setCompareSnapshot(null); }}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                className="btn-primary"
+                                onClick={() => {
+                                    onUpdateNote({
+                                        ...activeNote,
+                                        title: compareSnapshot.title,
+                                        content: compareSnapshot.content
+                                    });
+                                    setIsCompareModalOpen(false);
+                                    setCompareSnapshot(null);
+                                }}
+                                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                            >
+                                <RotateCcw size={14} />
+                                Restore Version
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 

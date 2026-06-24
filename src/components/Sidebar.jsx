@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { Plus, Trash2, Search, FileText, Github, Info, Pin, Sun, Moon, Upload, Download, ChevronDown, FileEdit, CheckSquare, BookOpen, FolderOpen, Code, X, Tag, Folder, FolderPlus, ChevronRight, Edit2 } from 'lucide-react';
+import { Plus, Trash2, Search, FileText, Github, Info, Pin, Sun, Moon, Upload, Download, ChevronDown, FileEdit, CheckSquare, BookOpen, FolderOpen, Code, X, Tag, Folder, FolderPlus, ChevronRight, Edit2, RotateCcw } from 'lucide-react';
 const TAG_COLORS = [
     '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b',
     '#10b981', '#ef4444', '#06b6d4', '#f97316',
@@ -36,13 +36,14 @@ const FolderNode = ({
     onMoveNote,
     onMoveFolder,
     formatDate,
-    getTagColor
+    getTagColor,
+    noteUncheckedTaskCounts
 }) => {
     const isExpanded = expandedFolders.includes(folder.id);
     const isEditing = editingFolderId === folder.id;
     
     const childFolders = folders.filter(f => f.parentId === folder.id).sort((a, b) => a.name.localeCompare(b.name));
-    const childNotes = notes.filter(n => n.folderId === folder.id).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    const childNotes = notes.filter(n => n.folderId === folder.id && !n.deletedAt).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter') {
@@ -206,6 +207,7 @@ const FolderNode = ({
                             onMoveFolder={onMoveFolder}
                             formatDate={formatDate}
                             getTagColor={getTagColor}
+                            noteUncheckedTaskCounts={noteUncheckedTaskCounts}
                         />
                     ))}
                     
@@ -244,8 +246,21 @@ const FolderNode = ({
                                     />
                                 )}
                             </div>
-                            <div style={{ flex: 1, marginLeft: '8px', overflow: 'hidden' }}>
-                                <div className="file-name" style={{ fontSize: '0.85rem' }}>{note.title || 'Untitled Note'}</div>
+                            <div style={{ flex: 1, marginLeft: '8px', overflow: 'hidden', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <div className="file-name" style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{note.title || 'Untitled Note'}</div>
+                                {noteUncheckedTaskCounts && noteUncheckedTaskCounts[note.id] > 0 && (
+                                    <span className="task-count-badge" style={{
+                                        background: 'var(--primary-color)',
+                                        color: '#fff',
+                                        fontSize: '0.65rem',
+                                        fontWeight: 600,
+                                        padding: '1px 4px',
+                                        borderRadius: '8px',
+                                        flexShrink: 0
+                                    }}>
+                                        {noteUncheckedTaskCounts[note.id]}
+                                    </span>
+                                )}
                             </div>
                             <div className="file-actions" style={{ display: 'flex', gap: '2px' }}>
                                 <button
@@ -283,8 +298,10 @@ const FolderNode = ({
     );
 };
 
-const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote, onDeleteNote, onTogglePin, onShowAbout, theme, onToggleTheme, onImportFile, onExportAll, onCloseSidebar, isMobile, selectedTag, onSelectTag, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveNote, onMoveFolder, onExportFolder }) => {
+const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote, onDeleteNote, onTogglePin, onShowAbout, theme, onToggleTheme, onImportFile, onExportAll, onCloseSidebar, isMobile, selectedTag, onSelectTag, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveNote, onMoveFolder, onExportFolder, onRestoreNote, onUpdateNote }) => {
     const [search, setSearch] = useState('');
+    const [activeSidebarView, setActiveSidebarView] = useState('files');
+    const [trashExpanded, setTrashExpanded] = useState(false);
     const [showTemplates, setShowTemplates] = useState(false);
     const fileInputRef = useRef(null);
 
@@ -347,6 +364,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
     const allTags = useMemo(() => {
         const tagsSet = new Set();
         notes.forEach(note => {
+            if (note.deletedAt) return;
             if (Array.isArray(note.tags)) {
                 note.tags.forEach(tag => {
                     if (tag && tag.trim()) {
@@ -362,6 +380,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
         const searchLower = search.toLowerCase();
         return notes
             .filter(note => {
+                if (note.deletedAt) return false;
                 const matchesSearch = !search ||
                     note.title.toLowerCase().includes(searchLower) ||
                     note.content.toLowerCase().includes(searchLower) ||
@@ -376,6 +395,132 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                 return new Date(b.updatedAt) - new Date(a.updatedAt);
             });
     }, [notes, search, selectedTag]);
+
+    const activeNotes = useMemo(() => notes.filter(n => !n.deletedAt), [notes]);
+
+    const trashedNotes = useMemo(() => notes.filter(n => n.deletedAt), [notes]);
+
+    const noteUncheckedTaskCounts = useMemo(() => {
+        const counts = {};
+        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
+        
+        notes.forEach(note => {
+            if (note.deletedAt) return;
+            const lines = note.content.split('\n');
+            let count = 0;
+            let inCodeBlock = false;
+            
+            lines.forEach(line => {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('```')) {
+                    inCodeBlock = !inCodeBlock;
+                }
+                if (!inCodeBlock) {
+                    const match = line.match(checkboxRegex);
+                    if (match) {
+                        const status = match[3];
+                        if (status === ' ' || status === '') {
+                            count++;
+                        }
+                    }
+                }
+            });
+            if (count > 0) {
+                counts[note.id] = count;
+            }
+        });
+        return counts;
+    }, [notes]);
+
+    const noteTasks = useMemo(() => {
+        const tasksByNote = [];
+        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
+        const searchLower = search.toLowerCase();
+        
+        activeNotes.forEach(note => {
+            const matchesTag = !selectedTag || (Array.isArray(note.tags) && note.tags.includes(selectedTag));
+            if (!matchesTag) return;
+
+            const lines = note.content.split('\n');
+            let checkboxIndex = 0;
+            let inCodeBlock = false;
+            const uncheckedTasks = [];
+            
+            lines.forEach(line => {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('```')) {
+                    inCodeBlock = !inCodeBlock;
+                }
+                
+                if (!inCodeBlock) {
+                    const match = line.match(checkboxRegex);
+                    if (match) {
+                        const status = match[3];
+                        if (status === ' ' || status === '') {
+                            const taskText = match[5].trim();
+                            const matchesSearch = !search || 
+                                note.title.toLowerCase().includes(searchLower) ||
+                                taskText.toLowerCase().includes(searchLower);
+                                
+                            if (matchesSearch) {
+                                uncheckedTasks.push({
+                                    text: taskText,
+                                    checkboxIndex: checkboxIndex
+                                });
+                            }
+                        }
+                        checkboxIndex++;
+                    }
+                }
+            });
+            
+            if (uncheckedTasks.length > 0) {
+                tasksByNote.push({
+                    noteId: note.id,
+                    noteTitle: note.title || 'Untitled Note',
+                    tasks: uncheckedTasks,
+                    note: note
+                });
+            }
+        });
+        return tasksByNote;
+    }, [activeNotes, search, selectedTag]);
+
+    const toggleCheckboxInMarkdown = (markdown, targetIndex) => {
+        const lines = markdown.split('\n');
+        let currentIndex = 0;
+        let inCodeBlock = false;
+        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
+        
+        const newLines = lines.map(line => {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('```')) {
+                inCodeBlock = !inCodeBlock;
+            }
+            
+            if (!inCodeBlock) {
+                const match = line.match(checkboxRegex);
+                if (match) {
+                    if (currentIndex === targetIndex) {
+                        const currentStatus = match[3];
+                        const newStatus = (currentStatus === ' ' || currentStatus === '') ? 'x' : ' ';
+                        line = `${match[1]}${newStatus}${match[4]}`;
+                    }
+                    currentIndex++;
+                }
+            }
+            return line;
+        });
+        return newLines.join('\n');
+    };
+
+    const handleToggleTaskFromSidebar = (note, checkboxIndex) => {
+        const updatedContent = toggleCheckboxInMarkdown(note.content, checkboxIndex);
+        onUpdateNote({
+            ...note,
+            content: updatedContent
+        });
+    };
 
     const formatDate = (dateString) => {
         const date = new Date(dateString);
@@ -546,29 +691,130 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                     })}
                 </div>
             )}
-            <div 
-                className="file-list" 
-                style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}
-                onDragOver={(e) => {
-                    e.preventDefault();
-                }}
-                onDrop={(e) => {
-                    e.preventDefault();
-                    if (e.target === e.currentTarget || e.target.classList.contains('file-list')) {
-                        try {
-                            const data = JSON.parse(e.dataTransfer.getData('text/plain'));
-                            if (data.type === 'note') {
-                                onMoveNote(data.id, null);
-                            } else if (data.type === 'folder') {
-                                onMoveFolder(data.id, null);
+            {/* Tab Switcher */}
+            <div className="sidebar-tabs" style={{ display: 'flex', borderBottom: '1px solid var(--border-subtle)', margin: '8px 12px', flexShrink: 0 }}>
+                <button
+                    className={`sidebar-tab ${activeSidebarView === 'files' ? 'active' : ''}`}
+                    onClick={() => setActiveSidebarView('files')}
+                    style={{
+                        flex: 1,
+                        background: 'transparent',
+                        border: 'none',
+                        borderBottom: activeSidebarView === 'files' ? '2px solid var(--primary-color)' : '2px solid transparent',
+                        color: activeSidebarView === 'files' ? 'var(--text-primary)' : 'var(--text-muted)',
+                        padding: '8px 0',
+                        fontSize: '0.9rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                    }}
+                >
+                    Files
+                </button>
+                <button
+                    className={`sidebar-tab ${activeSidebarView === 'tasks' ? 'active' : ''}`}
+                    onClick={() => setActiveSidebarView('tasks')}
+                    style={{
+                        flex: 1,
+                        background: 'transparent',
+                        border: 'none',
+                        borderBottom: activeSidebarView === 'tasks' ? '2px solid var(--primary-color)' : '2px solid transparent',
+                        color: activeSidebarView === 'tasks' ? 'var(--text-primary)' : 'var(--text-muted)',
+                        padding: '8px 0',
+                        fontSize: '0.9rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                    }}
+                >
+                    Tasks
+                </button>
+            </div>
+
+            {activeSidebarView === 'tasks' ? (
+                <div className="tasks-view" style={{ padding: '12px', flex: 1, overflow: 'auto' }}>
+                    {noteTasks.length === 0 ? (
+                        <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                            No unchecked tasks!
+                        </div>
+                    ) : (
+                        noteTasks.map(group => (
+                            <div key={group.noteId} style={{ marginBottom: '16px' }}>
+                                <div 
+                                    onClick={() => {
+                                        onSelectNote(group.noteId);
+                                        if (isMobile) onCloseSidebar();
+                                    }}
+                                    style={{ 
+                                        fontWeight: 600, 
+                                        fontSize: '0.85rem', 
+                                        color: 'var(--primary-color)', 
+                                        cursor: 'pointer',
+                                        marginBottom: '8px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '6px'
+                                    }}
+                                    className="task-note-title"
+                                >
+                                    <FileText size={12} />
+                                    <span>{group.noteTitle}</span>
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingLeft: '8px' }}>
+                                    {group.tasks.map((task, idx) => (
+                                        <label 
+                                            key={idx} 
+                                            style={{ 
+                                                display: 'flex', 
+                                                alignItems: 'flex-start', 
+                                                gap: '8px', 
+                                                fontSize: '0.85rem', 
+                                                color: 'var(--text-secondary)',
+                                                cursor: 'pointer',
+                                                padding: '4px 6px',
+                                                borderRadius: '4px',
+                                                transition: 'background 0.2s',
+                                            }}
+                                            className="task-item-row"
+                                        >
+                                            <input 
+                                                type="checkbox" 
+                                                checked={false} 
+                                                onChange={() => handleToggleTaskFromSidebar(group.note, task.checkboxIndex)}
+                                                style={{ marginTop: '2px', cursor: 'pointer' }}
+                                            />
+                                            <span style={{ lineHeight: 1.4 }}>{task.text}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+                        ))
+                    )}
+                </div>
+            ) : (
+                <div 
+                    className="file-list" 
+                    style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}
+                    onDragOver={(e) => {
+                        e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                        e.preventDefault();
+                        if (e.target === e.currentTarget || e.target.classList.contains('file-list')) {
+                            try {
+                                const data = JSON.parse(e.dataTransfer.getData('text/plain'));
+                                if (data.type === 'note') {
+                                    onMoveNote(data.id, null);
+                                } else if (data.type === 'folder') {
+                                    onMoveFolder(data.id, null);
+                                }
+                            } catch (err) {
+                                console.error(err);
                             }
-                        } catch (err) {
-                            console.error(err);
                         }
-                    }
-                }}
-            >
-                {search || selectedTag ? (
+                    }}
+                >
+                    {search || selectedTag ? (
                     <>
                         {filteredNotes.length === 0 && (
                             <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
@@ -602,7 +848,22 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                     )}
                                 </div>
                                 <div style={{ flex: 1, marginLeft: '10px', overflow: 'hidden' }}>
-                                    <div className="file-name">{note.title || 'Untitled Note'}</div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <div className="file-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{note.title || 'Untitled Note'}</div>
+                                        {noteUncheckedTaskCounts[note.id] > 0 && (
+                                            <span className="task-count-badge" style={{
+                                                background: 'var(--primary-color)',
+                                                color: '#fff',
+                                                fontSize: '0.7rem',
+                                                fontWeight: 600,
+                                                padding: '1px 5px',
+                                                borderRadius: '10px',
+                                                flexShrink: 0
+                                            }}>
+                                                {noteUncheckedTaskCounts[note.id]}
+                                            </span>
+                                        )}
+                                    </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                                             {formatDate(note.updatedAt)}
@@ -689,12 +950,13 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                     onMoveFolder={onMoveFolder}
                                     formatDate={formatDate}
                                     getTagColor={getTagColor}
+                                    noteUncheckedTaskCounts={noteUncheckedTaskCounts}
                                 />
                             ))
                         }
 
                         {notes
-                            .filter(n => !n.folderId || !folders.some(f => f.id === n.folderId))
+                            .filter(n => !n.deletedAt && (!n.folderId || !folders.some(f => f.id === n.folderId)))
                             .sort((a, b) => {
                                 if (a.pinned && !b.pinned) return -1;
                                 if (!a.pinned && b.pinned) return 1;
@@ -736,7 +998,22 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                         )}
                                     </div>
                                     <div style={{ flex: 1, marginLeft: '10px', overflow: 'hidden' }}>
-                                        <div className="file-name">{note.title || 'Untitled Note'}</div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <div className="file-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{note.title || 'Untitled Note'}</div>
+                                            {noteUncheckedTaskCounts[note.id] > 0 && (
+                                                <span className="task-count-badge" style={{
+                                                    background: 'var(--primary-color)',
+                                                    color: '#fff',
+                                                    fontSize: '0.7rem',
+                                                    fontWeight: 600,
+                                                    padding: '1px 5px',
+                                                    borderRadius: '10px',
+                                                    flexShrink: 0
+                                                }}>
+                                                    {noteUncheckedTaskCounts[note.id]}
+                                                </span>
+                                            )}
+                                        </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                                             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                                                 {formatDate(note.updatedAt)}
@@ -817,9 +1094,95 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                 Drop here to move to root
                             </div>
                         )}
+
+                        {/* Trash Section */}
+                        {trashedNotes.length > 0 && (
+                            <div className="trash-section" style={{ marginTop: 'auto', flexShrink: 0 }}>
+                                <div 
+                                    onClick={() => setTrashExpanded(!trashExpanded)}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        padding: '10px 12px',
+                                        margin: '8px 8px 2px 12px',
+                                        borderRadius: '6px',
+                                        cursor: 'pointer',
+                                        color: 'var(--text-muted)',
+                                        fontWeight: 500,
+                                        fontSize: '0.85rem',
+                                        transition: 'background 0.2s',
+                                    }}
+                                    className="trash-header-item"
+                                >
+                                    <div style={{ display: 'flex', alignItems: 'center', marginRight: '6px', opacity: 0.7 }}>
+                                        {trashExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+                                        <Trash2 size={14} color="var(--text-muted)" />
+                                        <span>Trash ({trashedNotes.length})</span>
+                                    </div>
+                                </div>
+                                
+                                {trashExpanded && (
+                                    <div className="trash-list" style={{ paddingLeft: '12px' }}>
+                                        {trashedNotes.map(note => (
+                                            <div
+                                                key={note.id}
+                                                className="file-item trashed"
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    padding: '8px 10px',
+                                                    margin: '2px 8px 2px 12px',
+                                                    borderRadius: '6px',
+                                                    cursor: 'default',
+                                                    color: 'var(--text-muted)',
+                                                }}
+                                            >
+                                                <FileText size={14} style={{ opacity: 0.6 }} />
+                                                <div style={{ flex: 1, marginLeft: '8px', overflow: 'hidden' }}>
+                                                    <div 
+                                                        className="file-name" 
+                                                        style={{ 
+                                                            fontSize: '0.85rem', 
+                                                            textDecoration: 'line-through', 
+                                                            overflow: 'hidden', 
+                                                            textOverflow: 'ellipsis', 
+                                                            whiteSpace: 'nowrap',
+                                                            opacity: 0.7
+                                                        }}
+                                                    >
+                                                        {note.title || 'Untitled Note'}
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'flex', gap: '4px' }}>
+                                                    <button
+                                                        className="icon-btn"
+                                                        style={{ padding: '3px' }}
+                                                        onClick={(e) => { e.stopPropagation(); onRestoreNote(note.id); }}
+                                                        title="Restore Note"
+                                                    >
+                                                        <RotateCcw size={14} />
+                                                    </button>
+                                                    <button
+                                                        className="icon-btn danger"
+                                                        style={{ padding: '3px', color: 'var(--danger)' }}
+                                                        onClick={(e) => { e.stopPropagation(); onDeleteNote(note.id); }}
+                                                        title="Delete Permanently"
+                                                    >
+                                                        <Trash2 size={14} />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </>
                 )}
             </div>
+            )}
 
             <div style={{
                 padding: '12px',
