@@ -273,7 +273,7 @@ const SharedNoteViewer = ({ onSaveToNotes, onGoHome, theme }) => {
                             </button>
                         </div>
                         <SyntaxHighlighter
-                            style={theme === 'dark' ? oneDark : oneLight}
+                            style={['dark', 'cyberpunk', 'ocean', 'forest'].includes(theme) ? oneDark : oneLight}
                             language={language || 'text'}
                             PreTag="div"
                             customStyle={{

@@ -23,7 +23,7 @@ const Mermaid = ({ chart, theme }) => {
                 // Re-initialize mermaid with the active theme
                 mermaid.initialize({
                     startOnLoad: false,
-                    theme: theme === 'dark' ? 'dark' : 'default',
+                    theme: ['dark', 'cyberpunk', 'ocean', 'forest'].includes(theme) ? 'dark' : 'default',
                     securityLevel: 'loose',
                 });
                 

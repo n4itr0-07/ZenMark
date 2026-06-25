@@ -3,12 +3,47 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, HelpCircle, FileText, Clock, RotateCcw, Trash2 } from 'lucide-react';
+import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, ShieldCheck, HelpCircle, FileText, Clock, RotateCcw, Trash2 } from 'lucide-react';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import Mermaid from './Mermaid';
 import { getNoteHistory } from '../lib/storage';
+
+const getHeadings = (text) => {
+    if (!text) return [];
+    const lines = text.split('\n');
+    const headings = [];
+    let inCodeBlock = false;
+    let h1Count = 0;
+    let h2Count = 0;
+    let h3Count = 0;
+    
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (line.startsWith('```')) {
+            inCodeBlock = !inCodeBlock;
+            continue;
+        }
+        if (inCodeBlock) continue;
+        
+        const match = lines[i].match(/^(#{1,3})\s+(.+)$/);
+        if (match) {
+            const level = match[1].length;
+            let title = match[2].trim();
+            // Strip any simple markdown formatting from title
+            title = title.replace(/[*_`~]/g, '').replace(/\[\[([^\]]+)\]\]/g, '$1');
+            
+            let id = '';
+            if (level === 1) { h1Count++; id = `heading-h1-${h1Count}`; }
+            else if (level === 2) { h2Count++; id = `heading-h2-${h2Count}`; }
+            else if (level === 3) { h3Count++; id = `heading-h3-${h3Count}`; }
+            
+            headings.push({ level, title, id, lineIndex: i });
+        }
+    }
+    return headings;
+};
 
 const TAG_COLORS = [
     '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b',
@@ -36,7 +71,7 @@ const SLASH_COMMANDS = [
     { id: 'link', icon: Link, label: 'Link', desc: 'Hyperlink', insert: '[link text](url)' },
 ];
 
-const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts, notes = [], onNavigateToNote, onLockNote, isLocked = false, onCreateNote, onRestoreNote, onDeleteNote }) => {
+const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebarVisible, saveStatus = 'saved', theme = 'dark', focusMode = false, onToggleFocusMode, onDuplicate, onPrint, isMobile = false, onShare, onOpenShortcuts, notes = [], onNavigateToNote, onLockNote, isLocked = false, isLockedAndNotUnlocked = false, onUnlockNoteInMemory, onCreateNote, onRestoreNote, onDeleteNote, onLockSession, onPermanentlyUnlockNote }) => {
     const [viewMode, setViewMode] = useState('split');
     const [copiedCode, setCopiedCode] = useState(null);
     const [tagInput, setTagInput] = useState('');
@@ -59,6 +94,30 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     const [historySnapshots, setHistorySnapshots] = useState([]);
     const [compareSnapshot, setCompareSnapshot] = useState(null);
     const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+    const [showTOC, setShowTOC] = useState(false);
+    const [activeHeadingId, setActiveHeadingId] = useState(null);
+    const [shake, setShake] = useState(false);
+    const [unlockError, setUnlockError] = useState(false);
+    const [isInputFocused, setIsInputFocused] = useState(false);
+    const [showTrashBanner, setShowTrashBanner] = useState(false);
+
+    useEffect(() => {
+        setUnlockError(false);
+        setShake(false);
+        setIsInputFocused(false);
+    }, [activeNote?.id]);
+
+    useEffect(() => {
+        if (activeNote && activeNote.deletedAt) {
+            setShowTrashBanner(true);
+            const timer = setTimeout(() => {
+                setShowTrashBanner(false);
+            }, 6000); // disappear after 6 seconds
+            return () => clearTimeout(timer);
+        } else {
+            setShowTrashBanner(false);
+        }
+    }, [activeNote?.id, activeNote?.deletedAt]);
 
     useEffect(() => {
         if (!activeNote || !activeNote.id) {
@@ -733,11 +792,58 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
 
         editor.scrollTop = percentage * (editor.scrollHeight - editor.clientHeight);
 
+        if (showTOC) {
+            const headings = getHeadings(activeNote.content);
+            if (headings.length > 0) {
+                let currentActive = headings[0].id;
+                const containerRect = preview.getBoundingClientRect();
+                
+                for (const heading of headings) {
+                    const el = preview.querySelector(`#${heading.id}`);
+                    if (el) {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.top - containerRect.top <= 120) {
+                            currentActive = heading.id;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                setActiveHeadingId(currentActive);
+            }
+        }
+
         clearTimeout(scrollTimeoutRef.current);
         scrollTimeoutRef.current = setTimeout(() => {
             activeScrollSource.current = null;
         }, 100);
     };
+
+    const handleTOCClick = useCallback((heading) => {
+        if (viewMode === 'edit') {
+            const textarea = textareaRef.current;
+            if (textarea) {
+                textarea.focus();
+                const lines = activeNote.content.split('\n');
+                let charPos = 0;
+                for (let i = 0; i < heading.lineIndex; i++) {
+                    charPos += lines[i].length + 1;
+                }
+                textarea.setSelectionRange(charPos, charPos + lines[heading.lineIndex].length);
+                const lineHeight = 25;
+                textarea.scrollTop = Math.max(0, (heading.lineIndex - 5) * lineHeight);
+            }
+        } else {
+            const previewEl = previewRef.current;
+            if (previewEl) {
+                const element = previewEl.querySelector(`#${heading.id}`);
+                if (element) {
+                    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    setActiveHeadingId(heading.id);
+                }
+            }
+        }
+    }, [viewMode, activeNote.content]);
 
     const handleTagInputKeyDown = (e) => {
         if (e.key === 'Enter' || e.key === ',') {
@@ -865,6 +971,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
 
     let codeBlockCounter = 0;
     let checkboxCounter = 0;
+    let h1Count = 0;
+    let h2Count = 0;
+    let h3Count = 0;
 
     const markdownComponents = {
         code({ node, inline, className, children, ...props }) {
@@ -938,7 +1047,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             </button>
                         </div>
                         <SyntaxHighlighter
-                            style={theme === 'dark' ? oneDark : oneLight}
+                            style={['dark', 'cyberpunk', 'ocean', 'forest'].includes(theme) ? oneDark : oneLight}
                             language={language || 'text'}
                             PreTag="div"
                             customStyle={{
@@ -970,9 +1079,18 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             );
         },
         // Headings
-        h1: ({ children }) => <h1 style={{ fontSize: '2rem', fontWeight: 700, marginTop: '1.5em', marginBottom: '0.5em', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.3em' }}>{children}</h1>,
-        h2: ({ children }) => <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '1.25em', marginBottom: '0.5em', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.3em' }}>{children}</h2>,
-        h3: ({ children }) => <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginTop: '1em', marginBottom: '0.5em', color: 'var(--text-primary)' }}>{children}</h3>,
+        h1: ({ children }) => {
+            h1Count++;
+            return <h1 id={`heading-h1-${h1Count}`} style={{ fontSize: '2rem', fontWeight: 700, marginTop: '1.5em', marginBottom: '0.5em', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.3em' }}>{children}</h1>;
+        },
+        h2: ({ children }) => {
+            h2Count++;
+            return <h2 id={`heading-h2-${h2Count}`} style={{ fontSize: '1.5rem', fontWeight: 700, marginTop: '1.25em', marginBottom: '0.5em', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.3em' }}>{children}</h2>;
+        },
+        h3: ({ children }) => {
+            h3Count++;
+            return <h3 id={`heading-h3-${h3Count}`} style={{ fontSize: '1.25rem', fontWeight: 600, marginTop: '1em', marginBottom: '0.5em', color: 'var(--text-primary)' }}>{children}</h3>;
+        },
         h4: ({ children }) => <h4 style={{ fontSize: '1rem', fontWeight: 600, marginTop: '1em', marginBottom: '0.5em', color: 'var(--text-primary)' }}>{children}</h4>,
         p: ({ children }) => {
             const processChildren = (kids) => {
@@ -1067,7 +1185,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     title={isMobile ? 'Open Menu' : (sidebarVisible ? 'Hide Sidebar' : 'Show Sidebar')}
                     style={{ marginRight: '8px', flexShrink: 0 }}
                 >
-                    {isMobile ? <Menu size={20} /> : (sidebarVisible ? <PanelLeftClose size={18} /> : <PanelLeft size={18} />)}
+                    {isMobile ? <Menu size={16} /> : (sidebarVisible ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />)}
                 </button>
 
                 <input
@@ -1076,6 +1194,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     onChange={(e) => onEditField('title', e.target.value)}
                     placeholder="Note Title"
                     style={{ minWidth: isMobile ? '100px' : '150px', flex: isMobile ? '1' : 'unset' }}
+                    disabled={isLockedAndNotUnlocked}
                 />
 
                 <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0, marginLeft: 'auto' }}>
@@ -1083,8 +1202,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         className={`icon-btn ${noteFormat === 'markdown' ? 'active' : ''}`}
                         onClick={toggleFormat}
                         title={noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        {noteFormat === 'markdown' ? <Hash size={18} /> : <Type size={18} />}
+                        {noteFormat === 'markdown' ? <Hash size={16} /> : <Type size={16} />}
                     </button>
 
                     <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>
@@ -1093,8 +1213,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         className={`icon-btn ${viewMode === 'edit' ? 'active' : ''}`}
                         onClick={() => setViewMode('edit')}
                         title="Edit Mode"
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        <Edit3 size={18} />
+                        <Edit3 size={16} />
                     </button>
 
                     {noteFormat === 'markdown' && (
@@ -1104,15 +1225,17 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 onClick={() => setViewMode('split')}
                                 title="Split View"
                                 style={{ display: window.innerWidth < 768 ? 'none' : 'flex' }}
+                                disabled={isLockedAndNotUnlocked}
                             >
-                                <Columns size={18} />
+                                <Columns size={16} />
                             </button>
                             <button
                                 className={`icon-btn ${viewMode === 'preview' ? 'active' : ''}`}
                                 onClick={() => setViewMode('preview')}
                                 title="Preview Mode"
+                                disabled={isLockedAndNotUnlocked}
                             >
-                                <Eye size={18} />
+                                <Eye size={16} />
                             </button>
                         </>
                     )}
@@ -1123,22 +1246,64 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         className="icon-btn"
                         onClick={() => onDownload(activeNote, noteFormat === 'markdown' ? 'md' : 'txt')}
                         title={`Download ${noteFormat === 'markdown' ? '.md' : '.txt'}`}
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        <Download size={18} />
+                        <Download size={16} />
                     </button>
                     <button
                         className="icon-btn share-btn"
                         onClick={onShare}
                         title="Share Note"
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        <Share2 size={18} />
+                        <Share2 size={16} />
                     </button>
+                    {isLocked ? (
+                        isLockedAndNotUnlocked ? (
+                            <button
+                                className="icon-btn active"
+                                onClick={() => {
+                                    const pwdInput = document.querySelector('input[name="password"]');
+                                    if (pwdInput) pwdInput.focus();
+                                }}
+                                title="This note is locked. Enter password below to unlock."
+                            >
+                                <Lock size={16} />
+                            </button>
+                        ) : (
+                            <>
+                                <button
+                                    className="icon-btn"
+                                    onClick={() => onLockSession && onLockSession(activeNote.id)}
+                                    title="Lock Session (encrypt and close note)"
+                                >
+                                    <Unlock size={16} style={{ color: 'var(--success, #10b981)' }} />
+                                </button>
+                                <button
+                                    className="icon-btn"
+                                    onClick={() => onPermanentlyUnlockNote && onPermanentlyUnlockNote(activeNote.id)}
+                                    title="Remove Protection (permanently decrypt note)"
+                                >
+                                    <ShieldCheck size={16} style={{ color: 'var(--primary-color)' }} />
+                                </button>
+                            </>
+                        )
+                    ) : (
+                        <button
+                            className="icon-btn"
+                            onClick={onLockNote}
+                            title="Lock Note (encrypt with password)"
+                        >
+                            <Unlock size={16} />
+                        </button>
+                    )}
                     <button
-                        className={`icon-btn ${isLocked ? 'active' : ''}`}
-                        onClick={onLockNote}
-                        title={isLocked ? 'Unlock Note' : 'Lock Note'}
+                        className={`icon-btn ${showTOC ? 'active' : ''}`}
+                        onClick={() => setShowTOC(prev => !prev)}
+                        title="Table of Contents"
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        {isLocked ? <Lock size={18} /> : <Unlock size={18} />}
+                        <List size={16} />
                     </button>
                     <button
                         className={`icon-btn ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
@@ -1151,8 +1316,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             }
                         }}
                         title="Toggle Backlinks Panel"
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        <Link size={18} />
+                        <Link size={16} />
                     </button>
                     <button
                         className={`icon-btn ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
@@ -1165,8 +1331,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             }
                         }}
                         title="Version History"
+                        disabled={isLockedAndNotUnlocked}
                     >
-                        <Clock size={18} />
+                        <Clock size={16} />
                     </button>
                     {!isMobile && (
                         <>
@@ -1174,22 +1341,25 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 className="icon-btn"
                                 onClick={() => onDuplicate && onDuplicate(activeNote)}
                                 title="Duplicate Note"
+                                disabled={isLockedAndNotUnlocked}
                             >
-                                <Copy size={18} />
+                                <Copy size={16} />
                             </button>
                             <button
                                 className="icon-btn"
                                 onClick={onPrint}
                                 title="Print Note"
+                                disabled={isLockedAndNotUnlocked}
                             >
-                                <Printer size={18} />
+                                <Printer size={16} />
                             </button>
                             <button
                                 className={`icon-btn ${focusMode ? 'active' : ''}`}
                                 onClick={onToggleFocusMode}
                                 title={focusMode ? 'Exit Focus Mode' : 'Focus Mode'}
+                                disabled={isLockedAndNotUnlocked}
                             >
-                                {focusMode ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                                {focusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                             </button>
                         </>
                     )}
@@ -1197,11 +1367,11 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             </div>
 
             {/* Formatting Toolbar - Only for Markdown */}
-            {noteFormat === 'markdown' && showEditor && (
+            {noteFormat === 'markdown' && showEditor && !isLockedAndNotUnlocked && (
                 <div className="formatting-toolbar" style={{
                     display: 'flex',
-                    gap: '4px',
-                    padding: '8px 16px',
+                    gap: '3px',
+                    padding: '4px 12px',
                     borderBottom: '1px solid var(--border-subtle)',
                     background: 'var(--glass-bg)',
                     overflow: showTablePicker ? 'visible' : 'auto',
@@ -1209,30 +1379,30 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     flexShrink: 0,
                 }}>
                     <button className="icon-btn" onClick={handleBold} title="Bold (Ctrl+B)">
-                        <Bold size={16} />
+                        <Bold size={14} />
                     </button>
                     <button className="icon-btn" onClick={handleItalic} title="Italic (Ctrl+I)">
-                        <Italic size={16} />
+                        <Italic size={14} />
                     </button>
                     <button className="icon-btn" onClick={handleStrikethrough} title="Strikethrough (Ctrl+Shift+S)">
-                        <Strikethrough size={16} />
+                        <Strikethrough size={14} />
                     </button>
                     <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>
                     <button className="icon-btn" onClick={handleHeading} title="Heading (Ctrl+H)">
-                        <Heading2 size={16} />
+                        <Heading2 size={14} />
                     </button>
                     <button className="icon-btn" onClick={handleQuote} title="Quote (Ctrl+Shift+Q)">
-                        <Quote size={16} />
+                        <Quote size={14} />
                     </button>
                     <button className="icon-btn" onClick={handleList} title="List (Ctrl+Shift+L)">
-                        <List size={16} />
+                        <List size={14} />
                     </button>
                     <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>
                     <button className="icon-btn" onClick={handleLink} title="Link (Ctrl+K)">
-                        <Link size={16} />
+                        <Link size={14} />
                     </button>
                     <button className="icon-btn" onClick={handleInsertImageClick} title="Insert Image">
-                        <Image size={16} />
+                        <Image size={14} />
                     </button>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                         <button 
@@ -1240,7 +1410,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             onClick={() => setShowTablePicker(!showTablePicker)} 
                             title="Insert Table"
                         >
-                            <Table size={16} />
+                            <Table size={14} />
                         </button>
                         {showTablePicker && (
                             <>
@@ -1298,15 +1468,15 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         )}
                     </div>
                     <button className="icon-btn" onClick={handleCode} title="Inline Code (Ctrl+`)">
-                        <Code size={16} />
+                        <Code size={14} />
                     </button>
                     <button className="icon-btn" onClick={handleCodeBlock} title="Code Block (Ctrl+Shift+C)">
-                        <Code2 size={16} />
+                        <Code2 size={14} />
                     </button>
                 </div>
             )}
 
-            {activeNote.deletedAt && (
+            {activeNote.deletedAt && showTrashBanner && (
                 <div className="trash-banner" style={{
                     background: 'rgba(239, 68, 68, 0.15)',
                     borderBottom: '1px solid rgba(239, 68, 68, 0.3)',
@@ -1322,7 +1492,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         <Trash2 size={16} color="var(--danger)" />
                         <span>This note is in the Trash. Edits are disabled.</span>
                     </div>
-                    <div style={{ display: 'flex', gap: '10px' }}>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                         <button 
                             className="btn-secondary" 
                             onClick={() => onRestoreNote(activeNote.id)}
@@ -1337,75 +1507,196 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         >
                             Delete Permanently
                         </button>
+                        <button
+                            className="icon-btn"
+                            onClick={() => setShowTrashBanner(false)}
+                            style={{
+                                padding: '4px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                opacity: 0.7,
+                                cursor: 'pointer',
+                                color: 'var(--text-primary)',
+                                background: 'transparent',
+                                border: 'none',
+                                outline: 'none'
+                            }}
+                            title="Dismiss Banner"
+                        >
+                            <X size={16} />
+                        </button>
                     </div>
                 </div>
             )}
 
-            <div className="tag-bar">
-                <button
-                    className={`icon-btn ${showTagInput ? 'active' : ''}`}
-                    onClick={() => {
-                        if (activeNote.deletedAt) return;
-                        setShowTagInput(!showTagInput);
-                        if (!showTagInput) {
-                            setTimeout(() => tagInputRef.current?.focus(), 50);
-                        }
-                    }}
-                    title="Tags"
-                    style={{ flexShrink: 0 }}
-                    disabled={!!activeNote.deletedAt}
-                >
-                    <Tag size={14} />
-                </button>
-                {noteTags.map(tag => (
-                    <span key={tag} className="tag-chip" style={{ '--tag-color': getTagColor(tag) }}>
-                        {tag}
-                        {!activeNote.deletedAt && (
-                            <button
-                                className="tag-remove"
-                                onClick={() => removeTag(tag)}
-                                aria-label={`Remove tag ${tag}`}
-                            >
-                                <X size={10} />
-                            </button>
-                        )}
-                    </span>
-                ))}
-                {showTagInput && (
-                    <input
-                        ref={tagInputRef}
-                        type="text"
-                        className="tag-input"
-                        placeholder="Add tag..."
-                        value={tagInput}
-                        onChange={(e) => setTagInput(e.target.value)}
-                        onKeyDown={handleTagKeyDown}
-                        onBlur={() => {
-                            if (tagInput.trim()) addTag(tagInput);
-                            setShowTagInput(false);
-                        }}
-                        maxLength={24}
-                    />
-                )}
-                {!showTagInput && noteTags.length === 0 && !activeNote.deletedAt && (
-                    <span
-                        style={{ fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}
+            {!isLockedAndNotUnlocked && (
+                <div className="tag-bar">
+                    <button
+                        className={`icon-btn ${showTagInput ? 'active' : ''}`}
                         onClick={() => {
-                            setShowTagInput(true);
-                            setTimeout(() => tagInputRef.current?.focus(), 50);
+                            if (activeNote.deletedAt) return;
+                            setShowTagInput(!showTagInput);
+                            if (!showTagInput) {
+                                setTimeout(() => tagInputRef.current?.focus(), 50);
+                            }
                         }}
+                        title="Tags"
+                        style={{ flexShrink: 0 }}
+                        disabled={!!activeNote.deletedAt}
                     >
-                        Add tags...
-                    </span>
-                )}
-            </div>
+                        <Tag size={12} />
+                    </button>
+                    {noteTags.map(tag => (
+                        <span key={tag} className="tag-chip" style={{ '--tag-color': getTagColor(tag) }}>
+                            {tag}
+                            {!activeNote.deletedAt && (
+                                <button
+                                    className="tag-remove"
+                                    onClick={() => removeTag(tag)}
+                                    aria-label={`Remove tag ${tag}`}
+                                >
+                                    <X size={10} />
+                                </button>
+                            )}
+                        </span>
+                    ))}
+                    {showTagInput && (
+                        <input
+                            ref={tagInputRef}
+                            type="text"
+                            className="tag-input"
+                            placeholder="Add tag..."
+                            value={tagInput}
+                            onChange={(e) => setTagInput(e.target.value)}
+                            onKeyDown={handleTagKeyDown}
+                            onBlur={() => {
+                                if (tagInput.trim()) addTag(tagInput);
+                                setShowTagInput(false);
+                            }}
+                            maxLength={24}
+                        />
+                    )}
+                    {!showTagInput && noteTags.length === 0 && !activeNote.deletedAt && (
+                        <span
+                            style={{ fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}
+                            onClick={() => {
+                                setShowTagInput(true);
+                                setTimeout(() => tagInputRef.current?.focus(), 50);
+                            }}
+                        >
+                            Add tags...
+                        </span>
+                    )}
+                </div>
+            )}
 
             <div className="editor-preview-container" style={{
                 flex: 1,
                 display: 'flex',
                 overflow: 'hidden',
+                alignItems: isLockedAndNotUnlocked ? 'center' : 'unset',
+                justifyContent: isLockedAndNotUnlocked ? 'center' : 'unset',
             }}>
-                {/* Editor */}
+                {isLockedAndNotUnlocked ? (
+                    <div className={`lock-overlay ${shake ? 'shake' : ''}`} style={{
+                        maxWidth: '380px',
+                        width: '100%',
+                        padding: '32px 24px',
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '12px',
+                        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25), 0 10px 10px -5px rgba(0, 0, 0, 0.25)',
+                        textAlign: 'center',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '16px',
+                        margin: 'auto'
+                    }}>
+                        <div style={{
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: '50%',
+                            background: 'rgba(59, 130, 246, 0.1)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: 'var(--primary-color)',
+                            marginBottom: '8px'
+                        }}>
+                            <Lock size={24} />
+                        </div>
+                        <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>This note is locked</h2>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+                            It is encrypted using AES-256. Enter the password to view and edit its contents.
+                        </p>
+                        <form
+                            onSubmit={async (e) => {
+                                e.preventDefault();
+                                const pwd = e.target.password.value;
+                                if (!pwd) return;
+                                const success = await onUnlockNoteInMemory(pwd);
+                                if (!success) {
+                                    setUnlockError(true);
+                                    setShake(true);
+                                    setTimeout(() => setShake(false), 500);
+                                } else {
+                                    setUnlockError(false);
+                                }
+                            }}
+                            style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}
+                        >
+                            <input
+                                type="password"
+                                name="password"
+                                placeholder="Enter password"
+                                autoFocus
+                                onFocus={() => setIsInputFocused(true)}
+                                onBlur={() => setIsInputFocused(false)}
+                                onChange={() => { if (unlockError) setUnlockError(false); }}
+                                style={{
+                                    width: '100%',
+                                    padding: '10px 12px',
+                                    background: 'var(--bg-sidebar)',
+                                    border: unlockError 
+                                        ? '1px solid var(--danger-color, #ef4444)' 
+                                        : isInputFocused 
+                                            ? '1px solid var(--primary-color)' 
+                                            : '1px solid var(--border-subtle)',
+                                    borderRadius: '6px',
+                                    color: 'var(--text-primary)',
+                                    fontSize: '0.9rem',
+                                    outline: 'none',
+                                    boxSizing: 'border-box',
+                                    boxShadow: unlockError 
+                                        ? '0 0 0 3px rgba(239, 68, 68, 0.25)' 
+                                        : isInputFocused 
+                                            ? '0 0 0 3px rgba(59, 130, 246, 0.25)' 
+                                            : 'none',
+                                    transition: 'all 0.25s ease',
+                                }}
+                            />
+                            <button
+                                type="submit"
+                                className="btn-primary"
+                                style={{
+                                    width: '100%',
+                                    padding: '10px',
+                                    borderRadius: '6px',
+                                    fontWeight: 500,
+                                    fontSize: '0.9rem',
+                                    cursor: 'pointer',
+                                    border: 'none',
+                                }}
+                            >
+                                Unlock
+                            </button>
+                        </form>
+                    </div>
+                ) : (
+                    <>
+                        {/* Editor */}
                 {showEditor && (
                     <div className="editor-pane" style={{
                         width: isSplit ? '50%' : '100%',
@@ -1444,7 +1735,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 fontSize: '1rem',
                                 lineHeight: 1.6,
                                 outline: 'none',
-                                padding: '24px 32px',
+                                padding: '16px 24px',
                                 boxSizing: 'border-box',
                             }}
                         />
@@ -1540,7 +1831,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             flex: 1,
                             height: '100%',
                             overflow: 'auto',
-                            padding: '24px 32px',
+                            padding: '16px 24px',
                         }}
                     >
                         <div style={{ maxWidth: '800px', margin: '0 auto' }}>
@@ -1554,6 +1845,66 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             </ReactMarkdown>
                         </div>
                     </div>
+                )}
+
+                {showTOC && (
+                    <div className="toc-panel" style={{
+                        width: '240px',
+                        borderLeft: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-sidebar)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        flexShrink: 0,
+                        height: '100%',
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
+                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>Table of Contents</span>
+                            <button className="icon-btn" onClick={() => setShowTOC(false)}>
+                                <X size={14} />
+                            </button>
+                        </div>
+                        <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+                            {getHeadings(activeNote.content).length === 0 ? (
+                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>No headings found</div>
+                            ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    {getHeadings(activeNote.content).map(h => (
+                                        <button
+                                            key={h.id}
+                                            onClick={() => handleTOCClick(h)}
+                                            style={{
+                                                background: 'transparent',
+                                                borderLeft: activeHeadingId === h.id ? '2px solid var(--primary-color)' : '2px solid transparent',
+                                                borderTop: 'none',
+                                                borderRight: 'none',
+                                                borderBottom: 'none',
+                                                textAlign: 'left',
+                                                padding: '6px 8px',
+                                                borderRadius: '4px',
+                                                fontSize: '0.8rem',
+                                                color: activeHeadingId === h.id ? 'var(--primary-color)' : 'var(--text-secondary)',
+                                                backgroundColor: activeHeadingId === h.id ? 'rgba(59, 130, 246, 0.05)' : 'transparent',
+                                                fontWeight: activeHeadingId === h.id ? 600 : 400,
+                                                cursor: 'pointer',
+                                                paddingLeft: `${(h.level - 1) * 12 + 8}px`,
+                                                transition: 'all 0.15s',
+                                                whiteSpace: 'nowrap',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis',
+                                                width: '100%',
+                                                display: 'block'
+                                            }}
+                                            className="toc-item"
+                                        >
+                                            {h.title}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+                    </>
                 )}
             </div>
 

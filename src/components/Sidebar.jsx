@@ -1,5 +1,5 @@
-import React, { useState, useRef, useMemo } from 'react';
-import { Plus, Trash2, Search, FileText, Github, Info, Pin, Sun, Moon, Upload, Download, ChevronDown, FileEdit, CheckSquare, BookOpen, FolderOpen, Code, X, Tag, Folder, FolderPlus, ChevronRight, Edit2, RotateCcw } from 'lucide-react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import { Plus, Trash2, Search, FileText, Github, Info, Pin, Sun, Moon, Upload, Download, ChevronDown, FileEdit, CheckSquare, BookOpen, FolderOpen, Code, X, Tag, Folder, FolderPlus, ChevronRight, Edit2, RotateCcw, Zap, Compass, Leaf, Lock, Import, ArrowUpDown, Check } from 'lucide-react';
 const TAG_COLORS = [
     '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b',
     '#10b981', '#ef4444', '#06b6d4', '#f97316',
@@ -11,6 +11,30 @@ const getTagColor = (tag) => {
         hash = tag.charCodeAt(i) + ((hash << 5) - hash);
     }
     return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
+};
+
+const getCleanPreview = (content, isLocked) => {
+    if (isLocked) return "Locked note — enter password to view";
+    if (!content) return "No content";
+    
+    let clean = content
+        .replace(/```[\s\S]*?```/g, '')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\[\[([^\]]+)\]\]/g, '$1')
+        .replace(/^\s*#{1,6}\s+(.+)$/gm, '$1')
+        .replace(/^\s*>\s+(.+)$/gm, '$1')
+        .replace(/[*#_\-~\[\]|]/g, '')
+        .trim();
+
+    const lines = clean.split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0);
+        
+    if (lines.length === 0) return "No content";
+    
+    return lines.slice(0, 2).join(' ');
 };
 
 const FolderNode = ({
@@ -37,13 +61,30 @@ const FolderNode = ({
     onMoveFolder,
     formatDate,
     getTagColor,
-    noteUncheckedTaskCounts
+    noteUncheckedTaskCounts,
+    sortBy = 'updated',
+    sortOrder = 'desc'
 }) => {
     const isExpanded = expandedFolders.includes(folder.id);
     const isEditing = editingFolderId === folder.id;
     
     const childFolders = folders.filter(f => f.parentId === folder.id).sort((a, b) => a.name.localeCompare(b.name));
-    const childNotes = notes.filter(n => n.folderId === folder.id && !n.deletedAt).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+    const childNotes = [...notes.filter(n => n.folderId === folder.id && !n.deletedAt)].sort((a, b) => {
+        if (a.pinned && !b.pinned) return -1;
+        if (!a.pinned && b.pinned) return 1;
+
+        let comparison = 0;
+        if (sortBy === 'alphabetical') {
+            comparison = (a.title || '').trim().toLowerCase().localeCompare((b.title || '').trim().toLowerCase());
+        } else if (sortBy === 'created') {
+            comparison = new Date(a.createdAt) - new Date(b.createdAt);
+        } else if (sortBy === 'length') {
+            comparison = (a.content || '').length - (b.content || '').length;
+        } else {
+            comparison = new Date(a.updatedAt) - new Date(b.updatedAt);
+        }
+        return sortOrder === 'asc' ? comparison : -comparison;
+    });
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter') {
@@ -102,13 +143,13 @@ const FolderNode = ({
             >
                 <div 
                     onClick={(e) => { e.stopPropagation(); onToggleFolder(folder.id); }}
-                    style={{ display: 'flex', alignItems: 'center', marginRight: '6px', opacity: 0.7 }}
+                    style={{ display: 'flex', alignItems: 'center', marginRight: '6px', opacity: 0.7, flexShrink: 0 }}
                 >
-                    {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    {isExpanded ? <ChevronDown size={14} style={{ flexShrink: 0 }} /> : <ChevronRight size={14} style={{ flexShrink: 0 }} />}
                 </div>
                 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, overflow: 'hidden' }}>
-                    {isExpanded ? <FolderOpen size={16} color="var(--primary-color)" /> : <Folder size={16} color="var(--primary-color)" />}
+                    {isExpanded ? <FolderOpen size={16} color="var(--primary-color)" style={{ flexShrink: 0 }} /> : <Folder size={16} color="var(--primary-color)" style={{ flexShrink: 0 }} />}
                     
                     {isEditing ? (
                         <input
@@ -131,18 +172,18 @@ const FolderNode = ({
                             }}
                         />
                     ) : (
-                        <span 
+                        <div 
                             onClick={(e) => { e.stopPropagation(); onToggleFolder(folder.id); }}
                             className="folder-name" 
-                            style={{ fontSize: '0.9rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}
+                            style={{ fontSize: '0.9rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0, cursor: 'pointer' }}
                         >
                             {folder.name}
-                        </span>
+                        </div>
                     )}
                 </div>
 
                 {!isEditing && (
-                    <div className="folder-actions" style={{ display: 'flex', gap: '2px', marginLeft: '6px' }}>
+                    <div className="folder-actions" style={{ gap: '2px', marginLeft: '6px' }}>
                         <button
                             className="icon-btn"
                             style={{ padding: '3px', opacity: 0.5 }}
@@ -208,6 +249,8 @@ const FolderNode = ({
                             formatDate={formatDate}
                             getTagColor={getTagColor}
                             noteUncheckedTaskCounts={noteUncheckedTaskCounts}
+                            sortBy={sortBy}
+                            sortOrder={sortOrder}
                         />
                     ))}
                     
@@ -232,7 +275,7 @@ const FolderNode = ({
                             }}
                         >
                             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                                <FileText size={14} />
+                                {note.locked ? <Lock size={14} style={{ color: 'var(--primary-color)' }} /> : <FileText size={14} />}
                                 {note.pinned && (
                                     <Pin
                                         size={7}
@@ -246,23 +289,41 @@ const FolderNode = ({
                                     />
                                 )}
                             </div>
-                            <div style={{ flex: 1, marginLeft: '8px', overflow: 'hidden', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <div className="file-name" style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{note.title || 'Untitled Note'}</div>
-                                {noteUncheckedTaskCounts && noteUncheckedTaskCounts[note.id] > 0 && (
-                                    <span className="task-count-badge" style={{
-                                        background: 'var(--primary-color)',
-                                        color: '#fff',
-                                        fontSize: '0.65rem',
-                                        fontWeight: 600,
-                                        padding: '1px 4px',
-                                        borderRadius: '8px',
-                                        flexShrink: 0
-                                    }}>
-                                        {noteUncheckedTaskCounts[note.id]}
-                                    </span>
-                                )}
+                            <div style={{ flex: 1, marginLeft: '8px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                                    <div className="file-name" style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, fontWeight: 500 }}>{note.title || 'Untitled Note'}</div>
+                                    {noteUncheckedTaskCounts && noteUncheckedTaskCounts[note.id] > 0 && (
+                                        <span className="task-count-badge" style={{
+                                            background: 'var(--primary-color)',
+                                            color: '#fff',
+                                            fontSize: '0.65rem',
+                                            fontWeight: 600,
+                                            padding: '1px 4px',
+                                            borderRadius: '8px',
+                                            flexShrink: 0
+                                        }}>
+                                            {noteUncheckedTaskCounts[note.id]}
+                                        </span>
+                                    )}
+                                </div>
+                                <div style={{
+                                    fontSize: '0.7rem',
+                                    color: 'var(--text-muted)',
+                                    opacity: 0.8,
+                                    marginTop: '2px',
+                                    display: '-webkit-box',
+                                    WebkitLineClamp: 2,
+                                    WebkitBoxOrient: 'vertical',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    lineHeight: '1rem',
+                                    maxHeight: '2rem',
+                                    whiteSpace: 'normal',
+                                }}>
+                                    {getCleanPreview(note.content, note.locked)}
+                                </div>
                             </div>
-                            <div className="file-actions" style={{ display: 'flex', gap: '2px' }}>
+                            <div className="file-actions" style={{ gap: '2px' }}>
                                 <button
                                     className="icon-btn"
                                     style={{
@@ -298,8 +359,33 @@ const FolderNode = ({
     );
 };
 
-const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote, onDeleteNote, onTogglePin, onShowAbout, theme, onToggleTheme, onImportFile, onExportAll, onCloseSidebar, isMobile, selectedTag, onSelectTag, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveNote, onMoveFolder, onExportFolder, onRestoreNote, onUpdateNote }) => {
+const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote, onDeleteNote, onTogglePin, onShowAbout, theme, onToggleTheme, onChangeTheme, onImportFile, onExportAll, onCloseSidebar, isMobile, selectedTag, onSelectTag, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveNote, onMoveFolder, onExportFolder, onRestoreNote, onUpdateNote }) => {
     const [search, setSearch] = useState('');
+    const [sortBy, setSortBy] = useState(() => localStorage.getItem('zenmark-sort-by') || 'updated');
+    const [sortOrder, setSortOrder] = useState(() => localStorage.getItem('zenmark-sort-order') || 'desc');
+
+    useEffect(() => {
+        localStorage.setItem('zenmark-sort-by', sortBy);
+        localStorage.setItem('zenmark-sort-order', sortOrder);
+    }, [sortBy, sortOrder]);
+
+    const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
+    const sortDropdownRef = useRef(null);
+
+    useEffect(() => {
+        const handleOutsideClick = (e) => {
+            if (sortDropdownRef.current && !sortDropdownRef.current.contains(e.target)) {
+                setIsSortDropdownOpen(false);
+            }
+        };
+        if (isSortDropdownOpen) {
+            document.addEventListener('mousedown', handleOutsideClick);
+        }
+        return () => {
+            document.removeEventListener('mousedown', handleOutsideClick);
+        };
+    }, [isSortDropdownOpen]);
+    const [showThemeMenu, setShowThemeMenu] = useState(false);
     const [activeSidebarView, setActiveSidebarView] = useState('files');
     const [trashExpanded, setTrashExpanded] = useState(false);
     const [showTemplates, setShowTemplates] = useState(false);
@@ -392,9 +478,20 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
             .sort((a, b) => {
                 if (a.pinned && !b.pinned) return -1;
                 if (!a.pinned && b.pinned) return 1;
-                return new Date(b.updatedAt) - new Date(a.updatedAt);
+
+                let comparison = 0;
+                if (sortBy === 'alphabetical') {
+                    comparison = (a.title || '').trim().toLowerCase().localeCompare((b.title || '').trim().toLowerCase());
+                } else if (sortBy === 'created') {
+                    comparison = new Date(a.createdAt) - new Date(b.createdAt);
+                } else if (sortBy === 'length') {
+                    comparison = (a.content || '').length - (b.content || '').length;
+                } else {
+                    comparison = new Date(a.updatedAt) - new Date(b.updatedAt);
+                }
+                return sortOrder === 'asc' ? comparison : -comparison;
             });
-    }, [notes, search, selectedTag]);
+    }, [notes, search, selectedTag, sortBy, sortOrder]);
 
     const activeNotes = useMemo(() => notes.filter(n => !n.deletedAt), [notes]);
 
@@ -546,16 +643,99 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
 
     return (
         <aside style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', background: 'var(--bg-sidebar)' }}>
-            <div className="sidebar-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', borderBottom: '1px solid var(--border-subtle)' }}>
-                <div className="sidebar-heading" style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>ZenMark</div>
+            <div className="sidebar-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderBottom: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                    <div className="sidebar-heading" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>ZenMark</div>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500 }}>({notes.filter(n => !n.deletedAt).length})</span>
+                </div>
                 <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                    <button
-                        className="icon-btn"
-                        onClick={onToggleTheme}
-                        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                    >
-                        {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-                    </button>
+                    <div style={{ position: 'relative' }}>
+                        <button
+                            className={`icon-btn ${showThemeMenu ? 'active' : ''}`}
+                            onClick={() => setShowThemeMenu(!showThemeMenu)}
+                            title="Choose Theme"
+                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                            {theme === 'light' && <Sun size={18} />}
+                            {theme === 'dark' && <Moon size={18} />}
+                            {theme === 'sepia' && <BookOpen size={18} />}
+                            {theme === 'cyberpunk' && <Zap size={18} />}
+                            {theme === 'ocean' && <Compass size={18} />}
+                            {theme === 'forest' && <Leaf size={18} />}
+                        </button>
+                        {showThemeMenu && (
+                            <>
+                                <div
+                                    style={{ position: 'fixed', inset: 0, zIndex: 998 }}
+                                    onClick={() => setShowThemeMenu(false)}
+                                />
+                                <div className="theme-dropdown-menu" style={{
+                                    position: 'absolute',
+                                    top: '100%',
+                                    right: 0,
+                                    marginTop: '4px',
+                                    background: 'var(--bg-sidebar)',
+                                    border: '1px solid var(--border-subtle)',
+                                    borderRadius: '8px',
+                                    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.4)',
+                                    zIndex: 999,
+                                    minWidth: '155px',
+                                    padding: '6px 0',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '2px',
+                                }}>
+                                    {[
+                                        { id: 'light', name: 'Light Mode', color: '#ffffff', icon: Sun },
+                                        { id: 'dark', name: 'Dark Mode', color: '#0f1115', icon: Moon },
+                                        { id: 'sepia', name: 'Warm Sepia', color: '#f4ecd8', icon: BookOpen },
+                                        { id: 'cyberpunk', name: 'Cyberpunk', color: '#f43f5e', icon: Zap },
+                                        { id: 'ocean', name: 'Ocean Sea', color: '#0ea5e9', icon: Compass },
+                                        { id: 'forest', name: 'Moss Sage', color: '#22c55e', icon: Leaf }
+                                    ].map((t) => {
+                                        const IconComponent = t.icon;
+                                        const isSelected = theme === t.id;
+                                        return (
+                                            <button
+                                                key={t.id}
+                                                onClick={() => {
+                                                    onChangeTheme(t.id);
+                                                    setShowThemeMenu(false);
+                                                }}
+                                                className={`theme-menu-item ${isSelected ? 'active' : ''}`}
+                                                style={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '10px',
+                                                    padding: '8px 12px',
+                                                    width: '100%',
+                                                    border: 'none',
+                                                    background: isSelected ? 'var(--bg-card-hover)' : 'transparent',
+                                                    color: isSelected ? 'var(--primary-color)' : 'var(--text-secondary)',
+                                                    cursor: 'pointer',
+                                                    textAlign: 'left',
+                                                    fontSize: '0.85rem',
+                                                    fontWeight: isSelected ? 600 : 500,
+                                                    transition: 'all 0.15s ease',
+                                                }}
+                                            >
+                                                <div style={{
+                                                    width: '12px',
+                                                    height: '12px',
+                                                    borderRadius: '50%',
+                                                    background: t.color,
+                                                    border: '1px solid var(--border-subtle)',
+                                                    flexShrink: 0
+                                                }} />
+                                                <span style={{ flex: 1 }}>{t.name}</span>
+                                                <IconComponent size={14} style={{ opacity: 0.6 }} />
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+                    </div>
                     <button
                         className="icon-btn"
                         onClick={() => handleCreateNewFolder(null)}
@@ -571,8 +751,8 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                             title="New Note (Alt+N)"
                             style={{ display: 'flex', alignItems: 'center', gap: '2px' }}
                         >
-                            <Plus size={20} />
-                            <ChevronDown size={12} />
+                            <Plus size={18} />
+                            <ChevronDown size={10} />
                         </button>
                         {showTemplates && (
                             <>
@@ -659,6 +839,118 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                         </button>
                     )}
                 </div>
+            </div>
+
+            {/* Sorting controls */}
+            <div className="sort-controls" style={{ padding: '4px 12px 10px 12px', display: 'flex', gap: '8px', alignItems: 'center', position: 'relative' }} ref={sortDropdownRef}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Sort:</span>
+                <button
+                    onClick={() => setIsSortDropdownOpen(prev => !prev)}
+                    style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--text-secondary)',
+                        fontSize: '0.75rem',
+                        outline: 'none',
+                        cursor: 'pointer',
+                        padding: '2px 4px',
+                        borderRadius: '4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        borderBottom: '1px dashed var(--border-subtle)',
+                        transition: 'background-color 0.2s',
+                    }}
+                    className="sort-trigger-btn"
+                >
+                    {sortBy === 'updated' && 'Last Updated'}
+                    {sortBy === 'created' && 'Date Created'}
+                    {sortBy === 'alphabetical' && 'Alphabetical'}
+                    {sortBy === 'length' && 'Content Length'}
+                    <ChevronDown size={10} style={{
+                        transform: isSortDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform 0.2s'
+                    }} />
+                </button>
+
+                {isSortDropdownOpen && (
+                    <div
+                        style={{
+                            position: 'absolute',
+                            top: '100%',
+                            left: '12px',
+                            zIndex: 100,
+                            minWidth: '150px',
+                            background: 'var(--bg-sidebar)',
+                            border: '1px solid var(--border-subtle)',
+                            borderRadius: '8px',
+                            boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.2)',
+                            padding: '4px 0',
+                            marginTop: '2px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                        }}
+                        className="theme-dropdown-menu"
+                    >
+                        {[
+                            { value: 'updated', label: 'Last Updated' },
+                            { value: 'created', label: 'Date Created' },
+                            { value: 'alphabetical', label: 'Alphabetical' },
+                            { value: 'length', label: 'Content Length' },
+                        ].map((opt) => (
+                            <button
+                                key={opt.value}
+                                onClick={() => {
+                                    setSortBy(opt.value);
+                                    setIsSortDropdownOpen(false);
+                                }}
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    width: '100%',
+                                    padding: '8px 12px',
+                                    border: 'none',
+                                    background: sortBy === opt.value ? 'rgba(59, 130, 246, 0.08)' : 'transparent',
+                                    color: sortBy === opt.value ? 'var(--primary-color)' : 'var(--text-secondary)',
+                                    textAlign: 'left',
+                                    fontSize: '0.8rem',
+                                    cursor: 'pointer',
+                                    fontWeight: sortBy === opt.value ? 600 : 400,
+                                    transition: 'all 0.15s',
+                                }}
+                                className="dropdown-item"
+                                onMouseEnter={(e) => {
+                                    if (sortBy !== opt.value) {
+                                        e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                                        e.currentTarget.style.color = 'var(--text-primary)';
+                                    }
+                                }}
+                                onMouseLeave={(e) => {
+                                    if (sortBy !== opt.value) {
+                                        e.currentTarget.style.background = 'transparent';
+                                        e.currentTarget.style.color = 'var(--text-secondary)';
+                                    }
+                                }}
+                            >
+                                <span>{opt.label}</span>
+                                {sortBy === opt.value && <Check size={12} />}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                <button
+                    className="icon-btn"
+                    onClick={() => setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
+                    title={sortOrder === 'asc' ? 'Sort Ascending' : 'Sort Descending'}
+                    style={{ padding: '2px', marginLeft: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                    <ArrowUpDown size={12} style={{
+                        transform: sortOrder === 'asc' ? 'scaleY(1)' : 'scaleY(-1)',
+                        transition: 'transform 0.2s',
+                        color: 'var(--text-secondary)'
+                    }} />
+                </button>
             </div>
 
             {/* Tags list */}
@@ -832,8 +1124,8 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                     e.dataTransfer.setData('text/plain', JSON.stringify({ type: 'note', id: note.id }));
                                 }}
                             >
-                                <div style={{ position: 'relative' }}>
-                                    <FileText size={16} />
+                                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                    {note.locked ? <Lock size={16} style={{ color: 'var(--primary-color)' }} /> : <FileText size={16} />}
                                     {note.pinned && (
                                         <Pin
                                             size={8}
@@ -849,7 +1141,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                 </div>
                                 <div style={{ flex: 1, marginLeft: '10px', overflow: 'hidden' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <div className="file-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{note.title || 'Untitled Note'}</div>
+                                        <div className="file-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, fontWeight: 500 }}>{note.title || 'Untitled Note'}</div>
                                         {noteUncheckedTaskCounts[note.id] > 0 && (
                                             <span className="task-count-badge" style={{
                                                 background: 'var(--primary-color)',
@@ -863,6 +1155,23 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                                 {noteUncheckedTaskCounts[note.id]}
                                             </span>
                                         )}
+                                    </div>
+                                    <div style={{
+                                        fontSize: '0.7rem',
+                                        color: 'var(--text-muted)',
+                                        opacity: 0.8,
+                                        marginTop: '2px',
+                                        marginBottom: '2px',
+                                        display: '-webkit-box',
+                                        WebkitLineClamp: 2,
+                                        WebkitBoxOrient: 'vertical',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        lineHeight: '1rem',
+                                        maxHeight: '2rem',
+                                        whiteSpace: 'normal',
+                                    }}>
+                                        {getCleanPreview(note.content, note.locked)}
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -888,7 +1197,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                         )}
                                     </div>
                                 </div>
-                                <div style={{ display: 'flex', gap: '2px' }}>
+                                <div className="file-actions" style={{ gap: '2px' }}>
                                     <button
                                         className="icon-btn"
                                         style={{
@@ -951,6 +1260,8 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                     formatDate={formatDate}
                                     getTagColor={getTagColor}
                                     noteUncheckedTaskCounts={noteUncheckedTaskCounts}
+                                    sortBy={sortBy}
+                                    sortOrder={sortOrder}
                                 />
                             ))
                         }
@@ -960,7 +1271,18 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                             .sort((a, b) => {
                                 if (a.pinned && !b.pinned) return -1;
                                 if (!a.pinned && b.pinned) return 1;
-                                return new Date(b.updatedAt) - new Date(a.updatedAt);
+
+                                let comparison = 0;
+                                if (sortBy === 'alphabetical') {
+                                    comparison = (a.title || '').trim().toLowerCase().localeCompare((b.title || '').trim().toLowerCase());
+                                } else if (sortBy === 'created') {
+                                    comparison = new Date(a.createdAt) - new Date(b.createdAt);
+                                } else if (sortBy === 'length') {
+                                    comparison = (a.content || '').length - (b.content || '').length;
+                                } else {
+                                    comparison = new Date(a.updatedAt) - new Date(b.updatedAt);
+                                }
+                                return sortOrder === 'asc' ? comparison : -comparison;
                             })
                             .map(note => (
                                 <div
@@ -983,7 +1305,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                     }}
                                 >
                                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                                        <FileText size={16} />
+                                        {note.locked ? <Lock size={16} style={{ color: 'var(--primary-color)' }} /> : <FileText size={16} />}
                                         {note.pinned && (
                                             <Pin
                                                 size={8}
@@ -999,7 +1321,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                     </div>
                                     <div style={{ flex: 1, marginLeft: '10px', overflow: 'hidden' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                            <div className="file-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{note.title || 'Untitled Note'}</div>
+                                            <div className="file-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, fontWeight: 500 }}>{note.title || 'Untitled Note'}</div>
                                             {noteUncheckedTaskCounts[note.id] > 0 && (
                                                 <span className="task-count-badge" style={{
                                                     background: 'var(--primary-color)',
@@ -1013,6 +1335,23 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                                     {noteUncheckedTaskCounts[note.id]}
                                                 </span>
                                             )}
+                                        </div>
+                                        <div style={{
+                                            fontSize: '0.7rem',
+                                            color: 'var(--text-muted)',
+                                            opacity: 0.8,
+                                            marginTop: '2px',
+                                            marginBottom: '2px',
+                                            display: '-webkit-box',
+                                            WebkitLineClamp: 2,
+                                            WebkitBoxOrient: 'vertical',
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            lineHeight: '1rem',
+                                            maxHeight: '2rem',
+                                            whiteSpace: 'normal',
+                                        }}>
+                                            {getCleanPreview(note.content, note.locked)}
                                         </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                                             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -1033,7 +1372,7 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                                             )}
                                         </div>
                                     </div>
-                                    <div style={{ display: 'flex', gap: '2px' }}>
+                                    <div className="file-actions" style={{ gap: '2px' }}>
                                         <button
                                             className="icon-btn"
                                             style={{
@@ -1195,21 +1534,21 @@ const Sidebar = ({ notes, folders = [], activeNoteId, onSelectNote, onCreateNote
                 <input
                     type="file"
                     ref={fileInputRef}
-                    accept=".md,.txt"
+                    accept=".md,.txt,.json"
                     onChange={onImportFile}
                     style={{ display: 'none' }}
                 />
                 <button
                     className="icon-btn"
                     onClick={() => fileInputRef.current?.click()}
-                    title="Import .md or .txt file"
+                    title="Import (.md, .txt, or JSON Backup)"
                 >
                     <Upload size={18} />
                 </button>
                 <button
                     className="icon-btn"
                     onClick={onExportAll}
-                    title="Export all notes (backup)"
+                    title="Export all notes (JSON Backup)"
                 >
                     <Download size={18} />
                 </button>

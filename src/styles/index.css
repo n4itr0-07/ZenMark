@@ -36,8 +36,8 @@
   --font-mono: 'Fira Code', 'JetBrains Mono', monospace;
 
   /* Spacing */
-  --header-height: 56px;
-  --sidebar-width: 280px;
+  --header-height: 42px;
+  --sidebar-width: 250px;
   --bg-modal-footer: rgba(0, 0, 0, 0.2);
 }
 
@@ -65,6 +65,126 @@
   --code-bg: #f6f8fa;
   --code-header: #eaecef;
   --bg-modal-footer: rgba(0, 0, 0, 0.04);
+}
+
+/* Sepia Theme */
+[data-theme="sepia"] {
+  --bg-app: #f4ecd8;
+  --bg-sidebar: #eae0c8;
+  --bg-editor: #f4ecd8;
+  --bg-card: rgba(218, 206, 180, 0.5);
+  --bg-card-hover: rgba(206, 192, 164, 0.7);
+
+  --border-subtle: rgba(90, 70, 50, 0.12);
+  --border-active: rgba(140, 90, 40, 0.4);
+
+  --text-primary: #433422;
+  --text-secondary: #5c4a37;
+  --text-muted: #8c765c;
+
+  --primary-color: #a05a2c;
+  --primary-hover: #80401c;
+  --accent-color: #8c5a3c;
+
+  /* Glassmorphism - Sepia */
+  --glass-bg: rgba(234, 224, 200, 0.85);
+  --glass-border: 1px solid rgba(90, 70, 50, 0.1);
+  --glass-shadow: 0 4px 30px rgba(90, 70, 50, 0.05);
+
+  /* Code block - Sepia */
+  --code-bg: #eae0c8;
+  --code-header: #daae80;
+  --bg-modal-footer: rgba(90, 70, 50, 0.05);
+}
+
+/* Cyberpunk Theme */
+[data-theme="cyberpunk"] {
+  --bg-app: #0b0612;
+  --bg-sidebar: #120b1e;
+  --bg-editor: #0b0612;
+  --bg-card: rgba(244, 63, 94, 0.08);
+  --bg-card-hover: rgba(244, 63, 94, 0.15);
+
+  --border-subtle: rgba(244, 63, 94, 0.15);
+  --border-active: rgba(0, 240, 255, 0.6);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #e2e8f0;
+  --text-muted: #a78bfa;
+
+  --primary-color: #f43f5e;
+  --primary-hover: #e11d48;
+  --accent-color: #00f0ff;
+
+  /* Glassmorphism - Cyberpunk */
+  --glass-bg: rgba(18, 11, 30, 0.85);
+  --glass-border: 1px solid rgba(244, 63, 94, 0.2);
+  --glass-shadow: 0 4px 30px rgba(244, 63, 94, 0.15);
+
+  /* Code block - Cyberpunk */
+  --code-bg: #07030c;
+  --code-header: #120b1e;
+  --bg-modal-footer: rgba(244, 63, 94, 0.04);
+}
+
+/* Ocean Theme */
+[data-theme="ocean"] {
+  --bg-app: #071624;
+  --bg-sidebar: #0b2236;
+  --bg-editor: #071624;
+  --bg-card: rgba(14, 165, 233, 0.08);
+  --bg-card-hover: rgba(14, 165, 233, 0.15);
+
+  --border-subtle: rgba(14, 165, 233, 0.15);
+  --border-active: rgba(45, 212, 191, 0.6);
+
+  --text-primary: #f0f9ff;
+  --text-secondary: #bae6fd;
+  --text-muted: #7dd3fc;
+
+  --primary-color: #0ea5e9;
+  --primary-hover: #0284c7;
+  --accent-color: #2dd4bf;
+
+  /* Glassmorphism - Ocean */
+  --glass-bg: rgba(11, 34, 54, 0.85);
+  --glass-border: 1px solid rgba(14, 165, 233, 0.2);
+  --glass-shadow: 0 4px 30px rgba(11, 34, 54, 0.2);
+
+  /* Code block - Ocean */
+  --code-bg: #040d16;
+  --code-header: #0b2236;
+  --bg-modal-footer: rgba(14, 165, 233, 0.04);
+}
+
+/* Forest Theme */
+[data-theme="forest"] {
+  --bg-app: #0e1611;
+  --bg-sidebar: #15221b;
+  --bg-editor: #0e1611;
+  --bg-card: rgba(34, 197, 94, 0.08);
+  --bg-card-hover: rgba(34, 197, 94, 0.15);
+
+  --border-subtle: rgba(34, 197, 94, 0.15);
+  --border-active: rgba(163, 230, 53, 0.6);
+
+  --text-primary: #f0fdf4;
+  --text-secondary: #bbf7d0;
+  --text-muted: #86efac;
+
+  --primary-color: #22c55e;
+  --primary-hover: #16a34a;
+  --accent-color: #a3e635;
+
+  /* Glassmorphism - Forest */
+  --glass-bg: rgba(21, 34, 27, 0.85);
+  --glass-border: 1px solid rgba(34, 197, 94, 0.2);
+  --glass-shadow: 0 4px 30px rgba(21, 34, 27, 0.2);
+
+  /* Code block - Forest */
+  --code-bg: #080d0a;
+  --code-header: #15221b;
+  --bg-modal-footer: rgba(34, 197, 94, 0.04);
 }
 
 * {
@@ -291,7 +411,7 @@ button:focus-visible,
 @media (max-width: 768px) {
   :root {
     --sidebar-width: 85vw;
-    --header-height: 52px;
+    --header-height: 38px;
   }
 
   /* Sidebar becomes full overlay on mobile */

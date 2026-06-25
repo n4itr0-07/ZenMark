@@ -8,7 +8,7 @@ import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
 import LockModal from './components/LockModal';
-import { initDB, getAllNotes, createNewNote, saveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive, getNoteHistory } from './lib/storage';
+import { initDB, getAllNotes, getNote, createNewNote, saveNote as dbSaveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive, getNoteHistory } from './lib/storage';
 import { isShareRoute } from './lib/sharing';
 import { encryptContent, decryptContent } from './lib/crypto';
 import Modal from './components/Modal';
@@ -19,6 +19,10 @@ function App() {
   const [activeNoteId, setActiveNoteId] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    return parseInt(localStorage.getItem('zenmark-sidebar-width'), 10) || 250;
+  });
+  const [isResizing, setIsResizing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showAbout, setShowAbout] = useState(false);
   const [saveStatus, setSaveStatus] = useState('saved');
@@ -45,6 +49,26 @@ function App() {
   // Lock Modal State
   const [isLockModalOpen, setIsLockModalOpen] = useState(false);
   const [lockMode, setLockMode] = useState('lock');
+  // Unlocked notes in memory (maps noteId to password)
+  const [unlockedNotes, setUnlockedNotes] = useState({});
+
+  const saveNote = useCallback(async (noteToSave) => {
+    let finalNoteToSave = noteToSave;
+    if (noteToSave.locked) {
+      const pwd = unlockedNotes[noteToSave.id];
+      if (pwd) {
+        try {
+          const encrypted = await encryptContent(noteToSave.content, pwd);
+          finalNoteToSave = { ...noteToSave, content: encrypted };
+        } catch (err) {
+          console.error("Encryption before save failed:", err);
+        }
+      }
+    }
+    return await dbSaveNote(finalNoteToSave);
+  }, [unlockedNotes]);
+  const [importSummary, setImportSummary] = useState(null);
+  const [importStrategy, setImportStrategy] = useState('overwrite');
 
   // Handle window resize for mobile detection
   useEffect(() => {
@@ -85,6 +109,30 @@ function App() {
     };
   }, [isMobile, sidebarOpen]);
 
+  const handleMouseDown = useCallback((e) => {
+    e.preventDefault();
+    setIsResizing(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const handleMouseMove = (moveEvent) => {
+      const newWidth = Math.max(200, Math.min(450, moveEvent.clientX));
+      setSidebarWidth(newWidth);
+      localStorage.setItem('zenmark-sidebar-width', newWidth);
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  }, []);
+
   // Apply theme to document
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -92,7 +140,12 @@ function App() {
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
-    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
+    const themes = ['light', 'dark', 'sepia', 'cyberpunk', 'ocean', 'forest'];
+    setTheme(prev => {
+      const idx = themes.indexOf(prev);
+      const nextIdx = (idx + 1) % themes.length;
+      return themes[nextIdx];
+    });
   }, []);
 
   // Load notes and folders on mount
@@ -155,7 +208,7 @@ function App() {
       console.error("Failed to create note:", err);
       return null;
     }
-  }, []);
+  }, [saveNote]);
 
   const deriveTitle = useCallback((content) => {
     if (!content) return '';
@@ -205,7 +258,7 @@ function App() {
         setSaveStatus('unsaved');
       }
     }, 300);
-  }, [notes, deriveTitle]);
+  }, [notes, deriveTitle, saveNote]);
 
   // Toggle pin for a note
   const handleTogglePin = useCallback(async (noteId) => {
@@ -215,7 +268,7 @@ function App() {
       setNotes(prev => prev.map(n => n.id === noteId ? updatedNote : n));
       await saveNote(updatedNote);
     }
-  }, [notes]);
+  }, [notes, saveNote]);
 
   // Force save function (for Ctrl+S)
   const handleForceSave = useCallback(async () => {
@@ -233,7 +286,7 @@ function App() {
         setSaveStatus('unsaved');
       }
     }
-  }, [notes, activeNoteId]);
+  }, [notes, activeNoteId, saveNote]);
 
 
 
@@ -312,7 +365,7 @@ function App() {
       setNotes(prev => prev.map(n => n.id === noteId ? restored : n));
       setActiveNoteId(noteId);
     }
-  }, [notes]);
+  }, [notes, saveNote]);
 
   // Folder Handlers
   const handleCreateFolder = useCallback(async (name = 'New Folder', parentId = null) => {
@@ -380,7 +433,7 @@ function App() {
     } catch (err) {
       console.error("Failed to move note:", err);
     }
-  }, [notes]);
+  }, [notes, saveNote]);
 
   const handleMoveFolder = useCallback(async (folderId, parentId) => {
     try {
@@ -474,31 +527,164 @@ function App() {
     }
   };
 
-  // Import .md file
+  // Import .md, .txt, or JSON Backup file
   const handleImportFile = useCallback(async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
     try {
-      const content = await file.text();
-      const title = file.name.replace(/\.md$|\.txt$/i, '') || 'Imported Note';
-      const newNote = await createNewNote();
-      const importedNote = {
-        ...newNote,
-        title,
-        content,
-        format: file.name.endsWith('.md') ? 'markdown' : 'text',
-      };
-      await saveNote(importedNote);
-      setNotes(prev => [importedNote, ...prev]);
-      setActiveNoteId(importedNote.id);
-      setShowAbout(false);
+      if (file.name.endsWith('.json')) {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (!data || (!Array.isArray(data.notes) && !Array.isArray(data.folders))) {
+          alert("Invalid backup file. Must contain 'notes' or 'folders'.");
+          event.target.value = '';
+          return;
+        }
+
+        const importedNotes = data.notes || [];
+        const importedFolders = data.folders || [];
+
+        const existingNoteIds = new Set(notes.map(n => n.id));
+        const existingFolderIds = new Set(folders.map(f => f.id));
+
+        const noteConflicts = importedNotes.filter(n => existingNoteIds.has(n.id));
+        const folderConflicts = importedFolders.filter(f => existingFolderIds.has(f.id));
+
+        setImportSummary({
+          fileData: data,
+          totalNotes: importedNotes.length,
+          totalFolders: importedFolders.length,
+          noteConflictsCount: noteConflicts.length,
+          folderConflictsCount: folderConflicts.length,
+          newNotesCount: importedNotes.length - noteConflicts.length,
+          newFoldersCount: importedFolders.length - folderConflicts.length,
+        });
+        setImportStrategy('overwrite'); // Reset to default
+      } else {
+        const content = await file.text();
+        const title = file.name.replace(/\.md$|\.txt$/i, '') || 'Imported Note';
+        const newNote = await createNewNote();
+        const importedNote = {
+          ...newNote,
+          title,
+          content,
+          format: file.name.endsWith('.md') ? 'markdown' : 'text',
+        };
+        await saveNote(importedNote);
+        setNotes(prev => [importedNote, ...prev]);
+        setActiveNoteId(importedNote.id);
+        setShowAbout(false);
+        alert("Note imported successfully!");
+      }
     } catch (err) {
       console.error('Failed to import file:', err);
+      alert("Failed to import selected file. Make sure it's valid format.");
     }
     // Reset input
     event.target.value = '';
-  }, []);
+  }, [notes, folders, saveNote]);
+
+  const executeImport = useCallback(async (strategy) => {
+    if (!importSummary) return;
+    const { fileData } = importSummary;
+    const importedNotes = fileData.notes || [];
+    const importedFolders = fileData.folders || [];
+
+    try {
+      const updatedFoldersList = [...folders];
+      const updatedNotesList = [...notes];
+      const folderIdMap = {};
+
+      // 1. Process Folders
+      if (strategy === 'duplicate') {
+        for (const folder of importedFolders) {
+          if (folders.some(f => f.id === folder.id)) {
+            folderIdMap[folder.id] = crypto.randomUUID();
+          }
+        }
+      }
+
+      for (const folder of importedFolders) {
+        const exists = folders.some(f => f.id === folder.id);
+        const mappedId = folderIdMap[folder.id] || folder.id;
+        const mappedParentId = folder.parentId ? (folderIdMap[folder.parentId] || folder.parentId) : null;
+
+        const folderToSave = {
+          ...folder,
+          id: mappedId,
+          parentId: mappedParentId,
+          ...(folderIdMap[folder.id] ? { name: `${folder.name} (Imported)` } : {})
+        };
+
+        if (!exists || strategy === 'duplicate') {
+          await saveFolder(folderToSave);
+          updatedFoldersList.push(folderToSave);
+        } else if (strategy === 'overwrite') {
+          await saveFolder(folderToSave);
+          const idx = updatedFoldersList.findIndex(f => f.id === folder.id);
+          if (idx !== -1) {
+            updatedFoldersList[idx] = folderToSave;
+          } else {
+            updatedFoldersList.push(folderToSave);
+          }
+        }
+      }
+
+      // 2. Process Notes
+      for (const note of importedNotes) {
+        const exists = notes.some(n => n.id === note.id);
+        const finalFolderId = note.folderId ? (folderIdMap[note.folderId] || note.folderId) : null;
+
+        if (!exists) {
+          const noteToSave = { ...note, folderId: finalFolderId };
+          await saveNote(noteToSave);
+          updatedNotesList.push(noteToSave);
+        } else {
+          if (strategy === 'overwrite') {
+            const noteToSave = { ...note, folderId: finalFolderId };
+            await saveNote(noteToSave);
+            const idx = updatedNotesList.findIndex(n => n.id === note.id);
+            if (idx !== -1) {
+              updatedNotesList[idx] = noteToSave;
+            } else {
+              updatedNotesList.push(noteToSave);
+            }
+          } else if (strategy === 'duplicate') {
+            const newId = crypto.randomUUID();
+            const duplicatedNote = {
+              ...note,
+              id: newId,
+              folderId: finalFolderId,
+              title: `${note.title} (Imported)`,
+              updatedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString()
+            };
+            await saveNote(duplicatedNote);
+            updatedNotesList.push(duplicatedNote);
+          }
+        }
+      }
+
+      setFolders(updatedFoldersList);
+      setNotes(updatedNotesList);
+      setImportSummary(null);
+      
+      if (importedNotes.length > 0) {
+        const firstImported = strategy === 'duplicate' 
+          ? updatedNotesList[updatedNotesList.length - 1]
+          : updatedNotesList.find(n => n.id === importedNotes[0].id);
+        if (firstImported) {
+          setActiveNoteId(firstImported.id);
+        }
+      }
+      
+      alert("Backup imported successfully!");
+    } catch (err) {
+      console.error("Execute import failed:", err);
+      alert("Failed to import backup data.");
+    }
+  }, [importSummary, notes, folders, saveNote]);
 
   // Export all notes as JSON backup
   const handleExportAll = useCallback(() => {
@@ -534,7 +720,7 @@ function App() {
     } catch (err) {
       console.error('Failed to duplicate note:', err);
     }
-  }, []);
+  }, [saveNote]);
 
   // Print note
   const handlePrint = useCallback(() => {
@@ -555,7 +741,6 @@ function App() {
 
   const activeNote = notes.find(n => n.id === activeNoteId);
 
-  // Lock/Unlock note handlers
   const handleLockNote = useCallback(() => {
     if (!activeNote) return;
     if (activeNote.locked) {
@@ -580,11 +765,14 @@ function App() {
           title: `🔒 ${activeNote.title}`,
           updatedAt: new Date().toISOString(),
         };
+        // Update in-memory state to the locked (encrypted) state and do not add to unlockedNotes
         setNotes(prev => prev.map(n => n.id === lockedNote.id ? lockedNote : n));
-        await saveNote(lockedNote);
+        await dbSaveNote(lockedNote);
       } else {
-        // Decrypt the note content
-        const decrypted = await decryptContent(activeNote.content, password);
+        // Decrypt the note content from DB first to verify password
+        const dbNote = await getNote(activeNote.id);
+        const encryptedContent = dbNote ? dbNote.content : activeNote.content;
+        const decrypted = await decryptContent(encryptedContent, password);
         if (decrypted === null) {
           alert('Wrong password. Please try again.');
           return;
@@ -598,7 +786,12 @@ function App() {
           updatedAt: new Date().toISOString(),
         };
         setNotes(prev => prev.map(n => n.id === unlockedNote.id ? unlockedNote : n));
-        await saveNote(unlockedNote);
+        setUnlockedNotes(prev => {
+          const next = { ...prev };
+          delete next[unlockedNote.id];
+          return next;
+        });
+        await dbSaveNote(unlockedNote);
       }
       setIsLockModalOpen(false);
     } catch (err) {
@@ -606,6 +799,77 @@ function App() {
       alert('Operation failed. Please try again.');
     }
   }, [activeNote, lockMode]);
+
+  const handleUnlockNoteInMemory = useCallback(async (password) => {
+    if (!activeNote) return false;
+    try {
+      const decrypted = await decryptContent(activeNote.content, password);
+      if (decrypted === null) {
+        return false;
+      }
+      setUnlockedNotes(prev => ({ ...prev, [activeNote.id]: password }));
+      setNotes(prev => prev.map(n => n.id === activeNote.id ? { ...n, content: decrypted } : n));
+      return true;
+    } catch (err) {
+      console.error('Session unlock failed:', err);
+      return false;
+    }
+  }, [activeNote]);
+
+  const handleLockSession = useCallback(async (noteId) => {
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    const note = notes.find(n => n.id === noteId);
+    if (!note) return;
+    try {
+      const pwd = unlockedNotes[noteId];
+      let encryptedContent = note.content;
+      if (pwd) {
+        encryptedContent = await encryptContent(note.content, pwd);
+      }
+      const lockedNote = {
+        ...note,
+        content: encryptedContent,
+      };
+      await dbSaveNote(lockedNote);
+      setNotes(prev => prev.map(n => n.id === noteId ? lockedNote : n));
+      setUnlockedNotes(prev => {
+        const next = { ...prev };
+        delete next[noteId];
+        return next;
+      });
+    } catch (err) {
+      console.error("Failed to lock session:", err);
+      alert('Failed to lock session. Please try again.');
+    }
+  }, [notes, unlockedNotes]);
+
+  const handlePermanentlyUnlockNote = useCallback(async (noteId) => {
+    const note = notes.find(n => n.id === noteId);
+    if (!note) return;
+    const pwd = unlockedNotes[noteId];
+    if (!pwd) return;
+    try {
+      const unlockedNote = {
+        ...note,
+        locked: false,
+        title: note.lockedTitle || note.title.replace(/^🔒\s*/, ''),
+        lockedTitle: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      await dbSaveNote(unlockedNote);
+      setNotes(prev => prev.map(n => n.id === noteId ? unlockedNote : n));
+      setUnlockedNotes(prev => {
+        const next = { ...prev };
+        delete next[noteId];
+        return next;
+      });
+    } catch (err) {
+      console.error("Failed to remove protection:", err);
+      alert('Failed to remove protection. Please try again.');
+    }
+  }, [notes, unlockedNotes]);
 
   // Handle saving a shared note to user's notes
   const handleSaveSharedNote = useCallback(async (noteData) => {
@@ -625,7 +889,7 @@ function App() {
     } catch (err) {
       console.error('Failed to save shared note:', err);
     }
-  }, []);
+  }, [saveNote]);
 
   // Handle returning home from shared view
   const handleGoHome = useCallback(() => {
@@ -664,6 +928,7 @@ function App() {
       {(isMobile || sidebarVisible) && (
         <div
           className={`sidebar ${isMobile ? 'mobile' : 'desktop'} ${isMobile && sidebarOpen ? 'open' : ''}`}
+          style={!isMobile ? { width: `${sidebarWidth}px`, minWidth: `${sidebarWidth}px`, maxWidth: `${sidebarWidth}px`, position: 'relative' } : {}}
         >
           <Sidebar
             notes={notes}
@@ -680,6 +945,7 @@ function App() {
             onShowAbout={() => { setShowAbout(true); if (isMobile) setSidebarOpen(false); }}
             theme={theme}
             onToggleTheme={toggleTheme}
+            onChangeTheme={setTheme}
             onImportFile={handleImportFile}
             onExportAll={handleExportAll}
             onCloseSidebar={() => setSidebarOpen(false)}
@@ -695,6 +961,29 @@ function App() {
             onRestoreNote={handleRestoreNote}
             onUpdateNote={handleUpdateNote}
           />
+          {!isMobile && (
+            <div
+              className="sidebar-resizer"
+              onMouseDown={handleMouseDown}
+              style={{
+                position: 'absolute',
+                top: 0,
+                right: 0,
+                bottom: 0,
+                width: '6px',
+                cursor: 'col-resize',
+                zIndex: 100,
+                background: isResizing ? 'var(--primary-color)' : 'transparent',
+                transition: 'background 0.2s',
+              }}
+              onMouseEnter={(e) => {
+                if (!isResizing) e.target.style.background = 'rgba(59, 130, 246, 0.3)';
+              }}
+              onMouseLeave={(e) => {
+                if (!isResizing) e.target.style.background = 'transparent';
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -737,6 +1026,10 @@ function App() {
           }}
           onLockNote={handleLockNote}
           isLocked={activeNote?.locked || false}
+          isLockedAndNotUnlocked={activeNote?.locked && !unlockedNotes[activeNote.id]}
+          onUnlockNoteInMemory={handleUnlockNoteInMemory}
+          onLockSession={handleLockSession}
+          onPermanentlyUnlockNote={handlePermanentlyUnlockNote}
           onCreateNote={handleCreateNote}
           onRestoreNote={handleRestoreNote}
           onDeleteNote={handleDeleteNote}
@@ -760,6 +1053,74 @@ function App() {
         isOpen={isShortcutsOpen}
         onClose={() => setIsShortcutsOpen(false)}
       />
+
+      {importSummary && (
+        <Modal
+          isOpen={!!importSummary}
+          onClose={() => setImportSummary(null)}
+          title="Import Backup Summary"
+          actions={
+            <>
+              <button className="btn-secondary" onClick={() => setImportSummary(null)}>Cancel</button>
+              <button className="btn-primary" onClick={() => executeImport(importStrategy)}>Import</button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', color: 'var(--text-primary)' }}>
+            <div>
+              <p style={{ margin: '0 0 6px 0', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                We analyzed your backup file:
+              </p>
+              <ul style={{ margin: 0, paddingLeft: '20px', fontSize: '0.9rem', lineHeight: '1.6' }}>
+                <li>Notes found: <strong>{importSummary.totalNotes}</strong> ({importSummary.newNotesCount} new, {importSummary.noteConflictsCount} conflicting)</li>
+                {importSummary.totalFolders > 0 && (
+                  <li>Folders found: <strong>{importSummary.totalFolders}</strong> ({importSummary.newFoldersCount} new, {importSummary.folderConflictsCount} conflicting)</li>
+                )}
+              </ul>
+            </div>
+            
+            {(importSummary.noteConflictsCount > 0 || importSummary.folderConflictsCount > 0) && (
+              <div style={{ marginTop: '8px' }}>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Conflict Resolution Strategy
+                </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', background: 'var(--bg-sidebar)', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
+                    <input
+                      type="radio"
+                      name="import-strategy"
+                      value="overwrite"
+                      checked={importStrategy === 'overwrite'}
+                      onChange={() => setImportStrategy('overwrite')}
+                    />
+                    <span>Overwrite existing local items (Recommended)</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
+                    <input
+                      type="radio"
+                      name="import-strategy"
+                      value="duplicate"
+                      checked={importStrategy === 'duplicate'}
+                      onChange={() => setImportStrategy('duplicate')}
+                    />
+                    <span>Keep both (generate new IDs, suffix with "(Imported)")</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
+                    <input
+                      type="radio"
+                      name="import-strategy"
+                      value="skip"
+                      checked={importStrategy === 'skip'}
+                      onChange={() => setImportStrategy('skip')}
+                    />
+                    <span>Skip conflicting items</span>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
 
 
       <Modal
