@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import AboutPage from './components/AboutPage';
@@ -70,6 +71,26 @@ function App() {
   }, [unlockedNotes]);
   const [importSummary, setImportSummary] = useState(null);
   const [importStrategy, setImportStrategy] = useState('overwrite');
+  const [toast, setToast] = useState(null);
+  const toastTimeoutRef = useRef(null);
+
+  const showToast = useCallback((message, type = 'info') => {
+    if (toastTimeoutRef.current) {
+      clearTimeout(toastTimeoutRef.current);
+    }
+    setToast({ message, type });
+    toastTimeoutRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Handle window resize for mobile detection
   useEffect(() => {
@@ -448,7 +469,7 @@ function App() {
       
       const targetParent = folders.find(f => f.id === parentId);
       if (isDescendant(targetParent, folderId)) {
-        alert("Cannot move a folder inside one of its subfolders.");
+        showToast('Cannot move a folder inside one of its subfolders.', 'error');
         return;
       }
       
@@ -459,9 +480,9 @@ function App() {
         await saveFolder(updated);
       }
     } catch (err) {
-      console.error("Failed to move folder:", err);
+      console.error('Failed to move folder:', err);
     }
-  }, [folders]);
+  }, [folders, showToast]);
 
   const handleExportFolder = useCallback((folderId) => {
     const folder = folders.find(f => f.id === folderId);
@@ -537,7 +558,7 @@ function App() {
         const text = await file.text();
         const data = JSON.parse(text);
         if (!data || (!Array.isArray(data.notes) && !Array.isArray(data.folders))) {
-          alert("Invalid backup file. Must contain 'notes' or 'folders'.");
+          showToast("Invalid backup file. Must contain 'notes' or 'folders'.", 'error');
           event.target.value = '';
           return;
         }
@@ -575,15 +596,15 @@ function App() {
         setNotes(prev => [importedNote, ...prev]);
         setActiveNoteId(importedNote.id);
         setShowAbout(false);
-        alert("Note imported successfully!");
+        showToast('Note imported successfully.', 'success');
       }
     } catch (err) {
       console.error('Failed to import file:', err);
-      alert("Failed to import selected file. Make sure it's valid format.");
+      showToast('Failed to import selected file. Check file format.', 'error');
     }
     // Reset input
     event.target.value = '';
-  }, [notes, folders, saveNote]);
+  }, [notes, folders, saveNote, showToast]);
 
   const executeImport = useCallback(async (strategy) => {
     if (!importSummary) return;
@@ -679,12 +700,12 @@ function App() {
         }
       }
       
-      alert("Backup imported successfully!");
+      showToast('Backup imported successfully.', 'success');
     } catch (err) {
       console.error("Execute import failed:", err);
-      alert("Failed to import backup data.");
+      showToast('Failed to import backup data.', 'error');
     }
-  }, [importSummary, notes, folders, saveNote]);
+  }, [importSummary, notes, folders, saveNote, showToast]);
 
   // Export all notes as JSON backup
   const handleExportAll = useCallback(() => {
@@ -773,7 +794,7 @@ function App() {
         const encryptedContent = dbNote ? dbNote.content : activeNote.content;
         const decrypted = await decryptContent(encryptedContent, password);
         if (decrypted === null) {
-          alert('Wrong password. Please try again.');
+          showToast('Wrong password. Please try again.', 'error');
           return;
         }
         const unlockedNote = {
@@ -795,9 +816,9 @@ function App() {
       setIsLockModalOpen(false);
     } catch (err) {
       console.error('Lock/unlock failed:', err);
-      alert('Operation failed. Please try again.');
+      showToast('Operation failed. Please try again.', 'error');
     }
-  }, [activeNote, lockMode]);
+  }, [activeNote, lockMode, showToast]);
 
   const handleUnlockNoteInMemory = useCallback(async (password) => {
     if (!activeNote) return false;
@@ -840,9 +861,9 @@ function App() {
       });
     } catch (err) {
       console.error("Failed to lock session:", err);
-      alert('Failed to lock session. Please try again.');
+      showToast('Failed to lock session. Please try again.', 'error');
     }
-  }, [notes, unlockedNotes]);
+  }, [notes, unlockedNotes, showToast]);
 
   const handlePermanentlyUnlockNote = useCallback(async (noteId) => {
     const note = notes.find(n => n.id === noteId);
@@ -866,9 +887,9 @@ function App() {
       });
     } catch (err) {
       console.error("Failed to remove protection:", err);
-      alert('Failed to remove protection. Please try again.');
+      showToast('Failed to remove protection. Please try again.', 'error');
     }
-  }, [notes, unlockedNotes]);
+  }, [notes, unlockedNotes, showToast]);
 
   // Handle saving a shared note to user's notes
   const handleSaveSharedNote = useCallback(async (noteData) => {
@@ -1094,40 +1115,29 @@ function App() {
             
             {(importSummary.noteConflictsCount > 0 || importSummary.folderConflictsCount > 0) && (
               <div style={{ marginTop: '8px' }}>
-                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '8px' }}>
                   Conflict Resolution Strategy
                 </label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', background: 'var(--bg-sidebar)', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
-                    <input
-                      type="radio"
-                      name="import-strategy"
-                      value="overwrite"
-                      checked={importStrategy === 'overwrite'}
-                      onChange={() => setImportStrategy('overwrite')}
-                    />
-                    <span>Overwrite existing local items (Recommended)</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
-                    <input
-                      type="radio"
-                      name="import-strategy"
-                      value="duplicate"
-                      checked={importStrategy === 'duplicate'}
-                      onChange={() => setImportStrategy('duplicate')}
-                    />
-                    <span>Keep both (generate new IDs, suffix with "(Imported)")</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.85rem' }}>
-                    <input
-                      type="radio"
-                      name="import-strategy"
-                      value="skip"
-                      checked={importStrategy === 'skip'}
-                      onChange={() => setImportStrategy('skip')}
-                    />
-                    <span>Skip conflicting items</span>
-                  </label>
+                <div className="custom-radio-group">
+                  {[
+                    { value: 'overwrite', label: 'Overwrite existing local items (Recommended)' },
+                    { value: 'duplicate', label: 'Keep both (generate new IDs, suffix with "(Imported)")' },
+                    { value: 'skip', label: 'Skip conflicting items' },
+                  ].map((opt) => (
+                    <label
+                      key={opt.value}
+                      className={`custom-radio-option ${importStrategy === opt.value ? 'selected' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="import-strategy"
+                        value={opt.value}
+                        checked={importStrategy === opt.value}
+                        onChange={() => setImportStrategy(opt.value)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
             )}
@@ -1164,98 +1174,24 @@ function App() {
         <p>Are you sure you want to delete this folder? This will also delete all subfolders and notes inside them. This action cannot be undone.</p>
       </Modal>
 
-      <Modal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-        title="Markdown & Keyboard Shortcuts Guide"
-        actions={
-          <button className="btn-primary" onClick={() => setIsShortcutsOpen(false)} style={{ minHeight: '40px', padding: '8px 16px' }}>Close Guide</button>
-        }
-      >
-        <div style={{ maxHeight: '60vh', overflowY: 'auto', paddingRight: '4px' }}>
-          <h4 style={{ marginBottom: '8px', color: 'var(--primary-color)' }}>Text Formatting</h4>
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '16px' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left' }}>
-                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Element</th>
-                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Markdown Syntax</th>
-                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Shortcut</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Bold</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>**text**</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+B</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Italic</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>*text*</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+I</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Strikethrough</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>~~text~~</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+S</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Heading</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>## Heading</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+H</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Blockquote</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>&gt; text</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+Q</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Inline Code</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>`code`</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+`</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Code Block</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>```code```</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+C</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Link</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>[label](url)</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+K</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Bullet List</td>
-                <td style={{ padding: '8px 0', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>- item</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+Shift+L</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <h4 style={{ marginTop: '16px', marginBottom: '8px', color: 'var(--primary-color)' }}>Application Shortcuts</h4>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left' }}>
-                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Action</th>
-                <th style={{ padding: '6px 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>Shortcut</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Create New Note</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Alt+N</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Save Note manually</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Ctrl+S / Cmd+S</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <td style={{ padding: '8px 0', fontSize: '0.9rem' }}>Toggle Light/Dark Theme</td>
-                <td style={{ padding: '8px 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Alt+T</td>
-              </tr>
-            </tbody>
-          </table>
+      {toast && (
+        <div className="toast-container" role="status" aria-live="polite">
+          <div className={`toast-item ${toast.type}`}>
+            {toast.type === 'success' && <CheckCircle2 size={16} color="var(--success)" style={{ flexShrink: 0 }} />}
+            {toast.type === 'error' && <AlertCircle size={16} color="var(--danger)" style={{ flexShrink: 0 }} />}
+            {toast.type === 'info' && <Info size={16} color="var(--primary-color)" style={{ flexShrink: 0 }} />}
+            <span style={{ flex: 1 }}>{toast.message}</span>
+            <button
+              className="icon-btn"
+              onClick={() => setToast(null)}
+              style={{ width: '24px', height: '24px', minWidth: '24px', minHeight: '24px', padding: 0 }}
+              aria-label="Dismiss notification"
+            >
+              <X size={13} />
+            </button>
+          </div>
         </div>
-      </Modal>
+      )}
     </div>
   );
 }

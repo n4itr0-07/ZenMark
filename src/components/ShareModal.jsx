@@ -23,8 +23,14 @@ const ShareModal = ({ isOpen, onClose, note }) => {
                 setPassword('');
                 setShowPassword(false);
             }, 200);
+            return;
         }
-    }, [isOpen]);
+        const handleEscape = (e) => {
+            if (e.key === 'Escape') onClose();
+        };
+        document.addEventListener('keydown', handleEscape);
+        return () => document.removeEventListener('keydown', handleEscape);
+    }, [isOpen, onClose]);
 
     const handleShare = async () => {
         setStep('generating');

@@ -249,6 +249,8 @@ const FolderNode = ({
     const isExpanded = expandedFolders.includes(folder.id);
     const isEditing = editingFolderId === folder.id;
     const isMenuOpen = openFolderMenuId === folder.id;
+    const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+    const moreBtnRef = useRef(null);
 
     const childFolders = useMemo(
         () => folders.filter(f => f.parentId === folder.id).sort((a, b) => a.name.localeCompare(b.name)),
@@ -341,8 +343,21 @@ const FolderNode = ({
                 {!isEditing && (
                     <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
                         <button
+                            ref={moreBtnRef}
                             className={`icon-btn folder-more-btn ${isMenuOpen ? 'open' : ''}`}
-                            onClick={() => onToggleFolderMenu(isMenuOpen ? null : folder.id)}
+                            onClick={() => {
+                                if (!isMenuOpen && moreBtnRef.current) {
+                                    const rect = moreBtnRef.current.getBoundingClientRect();
+                                    const menuWidth = 160;
+                                    const menuHeight = 156;
+                                    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+                                    const top = rect.bottom + 4 + menuHeight > window.innerHeight
+                                        ? Math.max(8, rect.top - menuHeight - 4)
+                                        : rect.bottom + 4;
+                                    setMenuPos({ top, left });
+                                }
+                                onToggleFolderMenu(isMenuOpen ? null : folder.id);
+                            }}
                             title="Folder Actions"
                         >
                             <MoreHorizontal size={14} />
@@ -354,7 +369,17 @@ const FolderNode = ({
                                     className="dropdown-backdrop"
                                     onClick={() => onToggleFolderMenu(null)}
                                 />
-                                <div className="dropdown-menu" style={{ minWidth: '155px' }}>
+                                <div
+                                    className="dropdown-menu"
+                                    style={{
+                                        position: 'fixed',
+                                        top: `${menuPos.top}px`,
+                                        left: `${menuPos.left}px`,
+                                        right: 'auto',
+                                        minWidth: '160px',
+                                        zIndex: 1100,
+                                    }}
+                                >
                                     <button
                                         className="dropdown-item"
                                         onClick={() => {

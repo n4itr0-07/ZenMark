@@ -1,285 +1,254 @@
 <div align="center">
 
-# ✨ ZenMark
+<img src="./.github/assets/logo.svg" alt="ZenMark Logo" width="72" height="72" />
 
-### A Lightweight Browser-Based Markdown Note-Taking App
+# ZenMark
 
-*No servers. No sign-ups. Just open and write.*
+**Local-first, offline-capable Markdown workspace running entirely in the browser.**
 
-[![Deploy to GitHub Pages](https://github.com/n4itr0-07/ZenMark/actions/workflows/deploy.yml/badge.svg)](https://github.com/n4itr0-07/ZenMark/actions/workflows/deploy.yml)
-[![Docker Build](https://github.com/n4itr0-07/ZenMark/actions/workflows/docker.yml/badge.svg)](https://github.com/n4itr0-07/ZenMark/actions/workflows/docker.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-
-<p align="center">
-  <strong>📱 Installable PWA</strong> • <strong>🪶 Lightweight</strong> • <strong>📴 Works Offline</strong> • <strong>🔒 Privacy-First</strong>
+<p>
+  <a href="https://github.com/n4itr0-07/ZenMark/actions/workflows/deploy.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/n4itr0-07/ZenMark/deploy.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Deploy&color=2563EB" alt="Deploy to GitHub Pages" />
+  </a>
+  <a href="https://github.com/n4itr0-07/ZenMark/actions/workflows/docker.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/n4itr0-07/ZenMark/docker.yml?style=for-the-badge&logo=docker&logoColor=white&label=Docker&color=0EA5E9" alt="Docker Build" />
+  </a>
+  <a href="https://zenmark.site">
+    <img src="https://img.shields.io/badge/Live-zenmark.site-10B981?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Site" />
+  </a>
+  <a href="https://opensource.org/licenses/MIT">
+    <img src="https://img.shields.io/badge/License-MIT-7C3AED?style=for-the-badge" alt="MIT License" />
+  </a>
 </p>
 
-> **Your notes never leave your browser.** ZenMark stores everything locally in IndexedDB. Once loaded, it works even if you turn off your internet!
-
----
+<p>
+  <img src="https://img.shields.io/badge/React-19-06B6D4?style=flat-square&logo=react&logoColor=white" alt="React 19" />
+  <img src="https://img.shields.io/badge/Vite-7-6366F1?style=flat-square&logo=vite&logoColor=white" alt="Vite 7" />
+  <img src="https://img.shields.io/badge/Storage-IndexedDB-10B981?style=flat-square" alt="IndexedDB" />
+  <img src="https://img.shields.io/badge/Crypto-AES--256--GCM-F59E0B?style=flat-square" alt="AES-256-GCM" />
+  <img src="https://img.shields.io/badge/Offline-PWA-EC4899?style=flat-square" alt="PWA Offline" />
+</p>
 
 </div>
 
-## 🗺️ How ZenMark Works
+> [!NOTE]
+> All notes, folders, tags, and version snapshots are persisted locally in your browser's IndexedDB (`zenmark-db`). No accounts, backend servers, or telemetry are used.
 
-```mermaid
-flowchart TD
-    subgraph User["👤 User"]
-        A[Open ZenMark]
-    end
-    
-    subgraph App["🌐 Browser App"]
-        B[React App Loads]
-        C{First Visit?}
-        D[Service Worker Installs]
-        E[Load from Cache]
-    end
-    
-    subgraph Features["✨ Features"]
-        F[📝 Create/Edit Notes]
-        G[📋 Use Templates]
-        H[🔍 Search Notes]
-        I[📌 Pin Important]
-        J[🌓 Toggle Theme]
-    end
-    
-    subgraph Storage["💾 Local Storage"]
-        K[(IndexedDB)]
-        L[Auto-Save]
-    end
-    
-    subgraph Export["📤 Export Options"]
-        M[Download .md]
-        N[Backup JSON]
-        O[Print Note]
-    end
-    
-    A --> B
-    B --> C
-    C -->|Yes| D
-    C -->|No| E
-    D --> F
-    E --> F
-    F --> L
-    L --> K
-    F --> G
-    F --> H
-    F --> I
-    F --> J
-    F --> M
-    F --> N
-    F --> O
-    
-    style A fill:#3b82f6,color:#fff
-    style K fill:#22c55e,color:#fff
-    style D fill:#f59e0b,color:#fff
-```
+---
 
-## 🚀 Features
+## <img src="./.github/assets/icon-markdown.svg" width="22" height="22" align="absmiddle" /> Capabilities
 
-| Feature                     | Description                                                   |
-| --------------------------- | ------------------------------------------------------------- |
-| 📝 **Full Markdown Support** | Headers, lists, tables, code blocks, and more                 |
-| 👁️ **Live Preview**          | Real-time rendering with split view                           |
-| 🔗 **Secure Sharing**        | Share notes via end-to-end encrypted links                    |
-| 🔒 **E2E Encrypted**         | Shared notes encrypted in browser, only link holders can read |
-| 🎨 **Syntax Highlighting**   | 60+ languages with copy button                                |
-| 📌 **Pin Notes**             | Keep important notes at the top                               |
-| 🌓 **Light & Dark Themes**   | Toggle with Alt+T                                             |
-| 📋 **Note Templates**        | 6 templates: blank, meeting, todo, journal, project, code     |
-| ⏱️ **Reading Time**          | Estimated reading time based on word count                    |
-| 📄 **Duplicate Notes**       | Create copies of existing notes                               |
-| 🎯 **Focus Mode**            | Distraction-free writing (hide sidebar)                       |
-| 🖨️ **Print Notes**           | Print formatted markdown                                      |
-| ⌨️ **Keyboard Shortcuts**    | Ctrl+S save, Alt+N new note, Ctrl+B bold                      |
-| 📥 **Import Files**          | Import .md and .txt files                                     |
-| 📤 **Export & Backup**       | Download notes or backup all as JSON                          |
-| 💾 **Local Storage**         | All data stored in IndexedDB - no server needed               |
-| 📱 **PWA Support**           | Install as app on mobile/desktop                              |
+<table>
+  <thead>
+    <tr>
+      <th>Area</th>
+      <th>Implemented Behavior</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><img src="./.github/assets/icon-markdown.svg" width="16" height="16" align="absmiddle" /> <strong>Editor &amp; Rendering</strong></td>
+      <td>Edit, scroll-synced Split, and Preview modes with GitHub Flavored Markdown (<code>remark-gfm</code>), KaTeX math (<code>remark-math</code> / <code>rehype-katex</code>), Mermaid diagrams, Prism code highlighting with one-click copy, slash (<code>/</code>) command menu, image paste/drop compression to WebP, 8x8 table picker, Table of Contents panel, and Focus mode.</td>
+    </tr>
+    <tr>
+      <td><img src="./.github/assets/icon-folder.svg" width="16" height="16" align="absmiddle" /> <strong>Organization</strong></td>
+      <td>Nested folders with drag-and-drop reordering, pinned notes, color-coded tags and tag filter chips, <code>[[wiki-links]]</code> with a Backlinks drawer, interactive checklist tracking in the sidebar <strong>Tasks</strong> tab and preview pane, and a 30-day auto-purged Trash.</td>
+    </tr>
+    <tr>
+      <td><img src="./.github/assets/icon-storage.svg" width="16" height="16" align="absmiddle" /> <strong>Local Persistence</strong></td>
+      <td>IndexedDB v4 stores (<code>notes</code>, <code>folders</code>, <code>history</code>) with automatic version snapshots saved every 5 minutes on edits and a line-by-line diff viewer to restore prior versions.</td>
+    </tr>
+    <tr>
+      <td><img src="./.github/assets/icon-lock.svg" width="16" height="16" align="absmiddle" /> <strong>Note Encryption</strong></td>
+      <td>Client-side <code>AES-256-GCM</code> note locking via Web Crypto API (<code>PBKDF2</code> with <code>SHA-256</code>, 100,000 iterations, 16-byte salt, 12-byte IV). Session unlock keeps plaintext in memory only until locked again.</td>
+    </tr>
+    <tr>
+      <td><img src="./.github/assets/icon-share.svg" width="16" height="16" align="absmiddle" /> <strong>Encrypted Sharing</strong></td>
+      <td>End-to-end encrypted read-only share links via the PrivateBin v2 API. The Base58 decryption key stays in the URL <code>#fragment</code> and is never transmitted to the server; supports optional secondary password and expiration (<code>5min</code> to <code>1week</code>).</td>
+    </tr>
+    <tr>
+      <td><img src="./.github/assets/icon-layers.svg" width="16" height="16" align="absmiddle" /> <strong>Themes &amp; Portability</strong></td>
+      <td>Light (white) and Dark themes (<kbd>Alt</kbd>+<kbd>T</kbd>), 6 structured note templates, import for <code>.md</code> / <code>.txt</code> / JSON backups (with overwrite, duplicate, or skip conflict handling), folder/full JSON export, per-note <code>.md</code> / <code>.txt</code> download, print stylesheet, and installable PWA offline caching.</td>
+    </tr>
+  </tbody>
+</table>
 
-## 🖥️ Demo
+---
 
-**Live Demo:** [https://zenmark.site](https://zenmark.site)
-
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut           | Action                  |
-| ------------------ | ----------------------- |
-| `Ctrl + S`         | Save note               |
-| `Alt + N`          | Create new note         |
-| `Alt + T`          | Toggle light/dark theme |
-| `Ctrl + B`         | **Bold** text           |
-| `Ctrl + I`         | *Italic* text           |
-| `Ctrl + K`         | Insert [link](url)      |
-| `Ctrl + `` `       | `Inline code`           |
-| `Ctrl + Shift + C` | ```Code block```        |
-| `Ctrl + Shift + S` | ~~Strikethrough~~       |
-| `Ctrl + H`         | ## Heading              |
-| `Ctrl + Shift + Q` | > Blockquote            |
-| `Ctrl + Shift + L` | - List item             |
-
-## 📋 Note Templates
+## <img src="./.github/assets/icon-layers.svg" width="22" height="22" align="absmiddle" /> Architecture
 
 ```mermaid
 flowchart LR
-    A[Click + Button] --> B{Select Template}
-    B --> C[📄 Blank Note]
-    B --> D[📋 Meeting Notes]
-    B --> E[✅ To-Do List]
-    B --> F[📓 Daily Journal]
-    B --> G[🚀 Project Doc]
-    B --> H[💻 Code Snippet]
-    
-    style A fill:#3b82f6,color:#fff
-    style C fill:#6366f1,color:#fff
-    style D fill:#8b5cf6,color:#fff
-    style E fill:#a855f7,color:#fff
-    style F fill:#d946ef,color:#fff
-    style G fill:#ec4899,color:#fff
-    style H fill:#f43f5e,color:#fff
+    UI["React 19 UI<br/>Sidebar + Editor + Preview"] -->|"300ms Debounced Save"| Crypto{"Note Locked?"}
+    Crypto -->|"Yes"| AES["Web Crypto API<br/>PBKDF2 + AES-256-GCM"]
+    Crypto -->|"No"| IDB[("IndexedDB (zenmark-db v4)<br/>notes | folders | history")]
+    AES --> IDB
+    IDB -->|"5 min interval"| Hist["Version Snapshots<br/>Line Diff & Restore"]
+    UI -->|"Static Assets"| SW["Service Worker<br/>Workbox Offline Cache"]
+
+    style UI fill:#1D4ED8,stroke:#60A5FA,color:#FFFFFF
+    style Crypto fill:#D97706,stroke:#FBBF24,color:#FFFFFF
+    style AES fill:#B45309,stroke:#F59E0B,color:#FFFFFF
+    style IDB fill:#059669,stroke:#34D399,color:#FFFFFF
+    style Hist fill:#7C3AED,stroke:#A78BFA,color:#FFFFFF
+    style SW fill:#0891B2,stroke:#22D3EE,color:#FFFFFF
 ```
 
-## � Secure Sharing
+### <img src="./.github/assets/icon-share.svg" width="20" height="20" align="absmiddle" /> Zero-Knowledge Share Flow
 
-Share notes with anyone via encrypted links. Your note content is encrypted **in your browser** before being stored, and only the link holder can decrypt it.
+> [!IMPORTANT]
+> Decryption keys live exclusively in the URL `#fragment` (`https://zenmark.site/share?p=<id>#<base58_key>`). Browsers do not send URL fragments to HTTP servers.
 
 ```mermaid
-flowchart LR
-    A[Click Share] --> B[Encrypt in Browser]
-    B --> C[Upload Encrypted]
-    C --> D[Get Short Link]
-    D --> E[Share Link]
-    E --> F[Recipient Opens]
-    F --> G[Decrypt in Browser]
-    G --> H[Read Note]
-    
-    style A fill:#3b82f6,color:#fff
-    style B fill:#22c55e,color:#fff
-    style G fill:#22c55e,color:#fff
-    style H fill:#8b5cf6,color:#fff
+sequenceDiagram
+    autonumber
+    participant Sender as Sender Browser
+    participant Server as PrivateBin API
+    participant Recipient as Recipient Browser
+
+    Sender->>Sender: Generate 256-bit key + AES-256-GCM encrypt
+    opt Optional Password
+        Sender->>Sender: Wrap payload with PBKDF2 + AES-256-GCM
+    end
+    Sender->>Server: POST ciphertext + metadata (expire)
+    Server-->>Sender: Return pasteId
+    Sender-->>Recipient: Share URL with #Base58Key fragment
+    Recipient->>Server: GET /?pasteId
+    Server-->>Recipient: Return ciphertext
+    Recipient->>Recipient: Decrypt in browser using #fragment key
 ```
 
-**How it works:**
-- 🔒 **AES-256-GCM encryption** — Military-grade encryption
-- 🔑 **Key in URL fragment** — Decryption key never sent to any server
-- ⏰ **Expiration options** — 5 min to never
-- 👁️ **Read-only** — Recipients can view, download, or save to their notes
+---
 
-## �🛠️ Tech Stack
+## <img src="./.github/assets/icon-keyboard.svg" width="22" height="22" align="absmiddle" /> Keyboard Shortcuts
 
-```mermaid
-flowchart LR
-    subgraph Frontend
-        A[React 19] --> B[Vite]
-    end
-    
-    subgraph Styling
-        C[Vanilla CSS] --> D[Light/Dark Themes]
-    end
-    
-    subgraph Markdown
-        E[react-markdown] --> F[remark-gfm]
-        F --> G[Prism Syntax]
-    end
-    
-    subgraph Storage
-        H[IndexedDB] --> I[idb library]
-    end
-    
-    subgraph PWA
-        J[vite-plugin-pwa] --> K[Service Worker]
-    end
-```
+| Shortcut | Action | Scope |
+| :--- | :--- | :--- |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Cmd</kbd>+<kbd>S</kbd> | Force save active note | Global |
+| <kbd>Alt</kbd>+<kbd>N</kbd> | Create new blank note | Global |
+| <kbd>Alt</kbd>+<kbd>T</kbd> | Toggle Light / Dark theme | Global |
+| <kbd>Ctrl</kbd>+<kbd>/</kbd> / <kbd>Cmd</kbd>+<kbd>/</kbd> | Toggle shortcuts modal | Global |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Bold (`**text**`) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>I</kbd> | Italic (`*text*`) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Link (`[text](url)`) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>`</kbd> | Inline code (`` `code` ``) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>H</kbd> | Heading (`## `) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Strikethrough (`~~text~~`) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Q</kbd> | Blockquote (`> `) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Bullet list (`- `) | Markdown Editor |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Fenced code block | Markdown Editor |
 
-- **Frontend:** React 19 + Vite
-- **Styling:** Vanilla CSS with light/dark themes
-- **Markdown:** react-markdown + remark-gfm
-- **Code Highlighting:** react-syntax-highlighter (Prism)
-- **Storage:** IndexedDB (via idb)
-- **PWA:** vite-plugin-pwa
-- **Icons:** lucide-react
+> [!TIP]
+> Type `/` at the start of a line to open the command palette, or type `[[` to autocomplete and link across notes.
 
-## 📦 Installation
+---
 
-### Quick Start (npm)
+## <img src="./.github/assets/icon-terminal.svg" width="22" height="22" align="absmiddle" /> Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **UI & Build** | React 19, Vite 7, `lucide-react` |
+| **Markdown & Diagrams** | `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `katex`, `mermaid`, `react-syntax-highlighter` |
+| **Storage & Crypto** | IndexedDB (`idb`), Browser Web Crypto API (`AES-GCM`, `PBKDF2`) |
+| **Offline PWA** | `vite-plugin-pwa` (Workbox service worker) |
+| **Deployment** | GitHub Pages (GitHub Actions), Nginx Docker multi-stage build |
+
+---
+
+## <img src="./.github/assets/icon-container.svg" width="22" height="22" align="absmiddle" /> Local Development &amp; Deployment
+
+### Local (Node.js)
 
 ```bash
-# Clone the repository
 git clone https://github.com/n4itr0-07/ZenMark.git
 cd ZenMark
-
-# Install dependencies
-npm install
-
-# Start development server
+npm ci
 npm run dev
 ```
 
-### 🐳 Docker
+Build and lint:
 
 ```bash
-# Build the image
+npm run lint
+npm run build
+```
+
+### Docker
+
+```bash
+# Build and run container on port 8080
 docker build -t zenmark .
-
-# Run the container
 docker run -d -p 8080:80 zenmark
-
-# Open http://localhost:8080
 ```
 
-### Docker Compose
+Or using Docker Compose:
 
 ```bash
-# Start the application
-docker-compose up -d
-
-# Stop the application
-docker-compose down
-
-# Rebuild and start
-docker-compose up -d --build
+docker compose up -d --build
 ```
-
-## 📂 Project Structure
-
-```
-ZenMark/
-├── src/
-│   ├── components/     # React components
-│   │   ├── Editor.jsx      # Main editor with preview
-│   │   ├── Sidebar.jsx     # Notes list & navigation
-│   │   ├── AboutPage.jsx   # About page
-│   │   └── Modal.jsx       # Reusable modal
-│   ├── lib/
-│   │   └── storage.js      # IndexedDB operations + templates
-│   ├── styles/             # CSS files
-│   ├── App.jsx
-│   └── main.jsx
-├── public/             # Static assets & PWA icons
-├── Dockerfile          # Multi-stage Docker build
-└── .github/workflows/  # CI/CD pipelines
-```
-
-## 🤝 Contributing
-
-Contributions are welcome! Here's how you can help:
-
-1. **Fork** the repository
-2. **Create** a feature branch: `git checkout -b feature/amazing-feature`
-3. **Commit** your changes: `git commit -m 'Add amazing feature'`
-4. **Push** to the branch: `git push origin feature/amazing-feature`
-5. **Open** a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ---
 
-<div align="center">
+<details>
+<summary><strong>Project Structure &amp; Built-in Templates</strong></summary>
 
-Made with ❤️ by [n4itr0-07](https://github.com/n4itr0-07)
+### Project Structure
 
-**⭐ Star this repo if you find it useful!**
+```text
+ZenMark/
+├── .github/
+│   ├── assets/                 # Vector SVG icons used in documentation
+│   └── workflows/
+│       ├── deploy.yml          # GitHub Pages build & deployment
+│       └── docker.yml          # Container image CI workflow
+├── public/                     # Static icons, PWA assets, 404 SPA handler
+├── src/
+│   ├── components/
+│   │   ├── AboutPage.jsx       # Feature reference and shortcuts overview
+│   │   ├── Editor.jsx          # Editor, preview, TOC, slash/wiki menus, diff modal
+│   │   ├── ErrorBoundary.jsx   # React error boundary fallback
+│   │   ├── LockModal.jsx       # Password lock/unlock modal
+│   │   ├── Mermaid.jsx         # Theme-aware Mermaid diagram renderer
+│   │   ├── Modal.jsx           # Base modal dialog with Escape handling
+│   │   ├── ShareModal.jsx      # Encrypted link generator modal
+│   │   ├── SharedNoteViewer.jsx# Decryption & read-only viewer for /share links
+│   │   ├── ShortcutsModal.jsx  # Keyboard shortcuts reference modal
+│   │   ├── Sidebar.jsx         # Folder tree, notes, tags, tasks view, trash
+│   │   └── WelcomeScreen.jsx   # Initial workspace screen
+│   ├── lib/
+│   │   ├── crypto.js           # PBKDF2 + AES-256-GCM encryption helpers
+│   │   ├── sharing.js          # PrivateBin v2 client + Base58 key encoding
+│   │   └── storage.js          # IndexedDB v4 persistence, templates, history
+│   ├── styles/
+│   │   ├── alerts.css          # GitHub callout styling
+│   │   ├── components.css      # Sidebar, editor, modals, custom inputs, toasts
+│   │   ├── index.css           # Light/dark tokens, layout, welcome, scrollbars
+│   │   ├── markdown.css        # Rendered markdown typography
+│   │   └── shared-viewer.css   # Shared note viewer layout
+│   ├── App.jsx                 # Application state, routing, shortcuts, toasts
+│   └── main.jsx                # React root mount
+├── Dockerfile                  # Multi-stage Vite + Nginx build
+├── docker-compose.yml          # Local container service definition
+├── index.html                  # HTML entry and metadata
+├── package.json                # Dependencies and scripts
+└── vite.config.js              # Vite + VitePWA configuration
+```
 
-</div>
+### Built-in Note Templates
+
+| Template | Structure Included |
+| :--- | :--- |
+| **Blank Note** | Minimal title and body starter |
+| **Meeting Notes** | Date/time metadata, attendee checklist, agenda, summary, action table |
+| **To-Do List** | Prioritized task lists, in-progress and completed sections |
+| **Daily Journal** | Morning intentions, notes, accomplishments, learnings, reflection |
+| **Project Doc** | Overview, objectives, status table, timeline, team table, requirements |
+| **Code Snippet** | Language metadata, code/usage blocks, parameter table, return notes |
+
+</details>
+
+---
+
+## License
+
+Released under the [MIT License](./LICENSE).

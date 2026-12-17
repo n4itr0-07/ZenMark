@@ -42,6 +42,10 @@
   --header-height: 46px;
   --sidebar-width: 268px;
   --bg-modal-footer: rgba(0, 0, 0, 0.25);
+
+  /* Custom Scrollbars */
+  --scrollbar-thumb: rgba(148, 163, 184, 0.26);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.45);
 }
 
 /* White / Light Theme */
@@ -78,12 +82,18 @@
   --code-bg: #f6f8fa;
   --code-header: #edf0f4;
   --bg-modal-footer: #f9fafb;
+
+  /* Custom Scrollbars - Light */
+  --scrollbar-thumb: rgba(100, 116, 139, 0.28);
+  --scrollbar-thumb-hover: rgba(100, 116, 139, 0.48);
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 html,
@@ -120,10 +130,10 @@ body {
   position: relative;
 }
 
-/* Scrollbar */
+/* Custom Scrollbars (Webkit) */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -131,12 +141,24 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.28);
-  border-radius: 3px;
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.45);
+  background: var(--scrollbar-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::selection {
+  background: rgba(59, 130, 246, 0.24);
 }
 
 /* Buttons */
@@ -289,7 +311,7 @@ button:focus-visible,
     top: 0;
     left: 0;
     height: 100%;
-    width: min(86vw, 320px);
+    width: min(88vw, 320px);
     min-width: 0;
     max-width: 320px;
     transform: translateX(-100%);

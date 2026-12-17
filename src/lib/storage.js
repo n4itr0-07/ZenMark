@@ -92,8 +92,8 @@ export const noteTemplates = {
 > **Location:** 
 
 ## Attendees
-- [ ] 
-- [ ] 
+- [ ] Attendee 1
+- [ ] Attendee 2
 
 ---
 
@@ -122,20 +122,20 @@ export const noteTemplates = {
 > Created: ${new Date().toLocaleDateString()}
 
 ## High Priority
-- [ ] 
-- [ ] 
+- [ ] High priority task
+- [ ] Follow up task
 
 ## Medium Priority
-- [ ] 
-- [ ] 
+- [ ] Medium priority task
+- [ ] Review notes
 
 ## Low Priority
-- [ ] 
+- [ ] Low priority task
 
 ---
 
 ## In Progress
-- [ ] 
+- [ ] Active task
 
 ## Completed
 - [x] Example completed task

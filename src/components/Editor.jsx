@@ -111,16 +111,18 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     }, [activeNote?.id]);
 
     useEffect(() => {
-        if (!showMobileActions && !showTablePicker) return;
+        if (!showMobileActions && !showTablePicker && !isCompareModalOpen) return;
         const handleEscape = (e) => {
             if (e.key === 'Escape') {
                 setShowMobileActions(false);
                 setShowTablePicker(false);
+                setIsCompareModalOpen(false);
+                setCompareSnapshot(null);
             }
         };
         document.addEventListener('keydown', handleEscape);
         return () => document.removeEventListener('keydown', handleEscape);
-    }, [showMobileActions, showTablePicker]);
+    }, [showMobileActions, showTablePicker, isCompareModalOpen]);
 
     const activeNoteId = activeNote?.id;
     const activeNoteDeletedAt = activeNote?.deletedAt;
@@ -1152,13 +1154,15 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         // Task lists
         input: ({ checked, ...props }) => {
             const index = checkboxCounter++;
+            const inputProps = { ...props };
+            delete inputProps.disabled;
             return (
                 <input
                     type="checkbox"
-                    checked={checked}
+                    checked={!!checked}
                     style={{ marginRight: '8px', cursor: 'pointer' }}
                     onChange={() => handleToggleCheckbox(index)}
-                    {...props}
+                    {...inputProps}
                 />
             );
         },
@@ -1470,6 +1474,16 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                         >
                                             <Printer size={14} />
                                             <span>Print Note</span>
+                                        </button>
+                                        <button
+                                            className="dropdown-item"
+                                            onClick={() => {
+                                                onOpenShortcuts?.();
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <HelpCircle size={14} />
+                                            <span>Shortcuts</span>
                                         </button>
                                         <div className="dropdown-divider" />
                                         {isLocked ? (
@@ -1876,11 +1890,11 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 border: 'none',
                                 resize: 'none',
                                 color: 'var(--text-primary)',
+                                caretColor: 'var(--primary-color)',
                                 fontFamily: 'var(--font-mono)',
                                 fontSize: '1rem',
                                 lineHeight: 1.6,
                                 outline: 'none',
-                                padding: '16px 24px',
                                 boxSizing: 'border-box',
                             }}
                         />
@@ -1909,8 +1923,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 className="slash-menu"
                                 style={{
                                     position: 'absolute',
-                                    top: '60px',
-                                    left: '32px',
+                                    top: '56px',
+                                    left: isMobile ? '12px' : '24px',
+                                    maxWidth: 'calc(100% - 24px)',
                                 }}
                             >
                                 <div className="slash-menu-header">Commands</div>
@@ -1939,8 +1954,9 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 className="slash-menu"
                                 style={{
                                     position: 'absolute',
-                                    top: '60px',
-                                    left: '32px',
+                                    top: '56px',
+                                    left: isMobile ? '12px' : '24px',
+                                    maxWidth: 'calc(100% - 24px)',
                                 }}
                             >
                                 <div className="slash-menu-header">Link Note</div>
@@ -1972,12 +1988,6 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         className="preview-pane"
                         ref={previewRef}
                         onScroll={handlePreviewScroll}
-                        style={{
-                            flex: 1,
-                            height: '100%',
-                            overflow: 'auto',
-                            padding: '16px 24px',
-                        }}
                     >
                         <div style={{ maxWidth: '800px', margin: '0 auto' }}>
                             <ReactMarkdown
@@ -2052,17 +2062,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             </div>
 
             {showBottomPanel && (
-                <div 
-                    className="bottom-drawer-panel" 
-                    style={{
-                        borderTop: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-sidebar)',
-                        maxHeight: '260px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        flexShrink: 0,
-                    }}
-                >
+                <div className="bottom-drawer-panel">
                     {/* Panel Header with Tabs */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
                         <div style={{ display: 'flex', gap: '16px' }}>
@@ -2123,14 +2123,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                     No other notes link to this note.
                                 </div>
                             ) : (
-                                <div 
-                                    style={{ 
-                                        display: 'grid', 
-                                        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', 
-                                        gap: '12px',
-                                        paddingBottom: '8px'
-                                    }}
-                                >
+                                <div className="backlink-grid">
                                     {backlinks.map(link => (
                                         <div
                                             key={link.id}
@@ -2210,29 +2203,16 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
 
             {/* Compare Modal */}
             {isCompareModalOpen && compareSnapshot && (
-                <div style={{
-                    position: 'fixed',
-                    inset: 0,
-                    background: 'rgba(0, 0, 0, 0.6)',
-                    backdropFilter: 'blur(4px)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    zIndex: 1000,
-                    padding: '20px'
-                }}>
-                    <div style={{
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: '12px',
-                        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.4)',
-                        width: '90%',
-                        maxWidth: '800px',
-                        height: '80vh',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        overflow: 'hidden'
-                    }}>
+                <div
+                    className="compare-modal-overlay"
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) {
+                            setIsCompareModalOpen(false);
+                            setCompareSnapshot(null);
+                        }
+                    }}
+                >
+                    <div className="compare-modal-card">
                         {/* Modal Header */}
                         <div style={{
                             padding: '16px 20px',
