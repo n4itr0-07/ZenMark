@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Menu, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import AboutPage from './components/AboutPage';
@@ -8,7 +7,7 @@ import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
 import LockModal from './components/LockModal';
-import { initDB, getAllNotes, getNote, createNewNote, saveNote as dbSaveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive, getNoteHistory } from './lib/storage';
+import { initDB, getAllNotes, getNote, createNewNote, saveNote as dbSaveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive } from './lib/storage';
 import { isShareRoute } from './lib/sharing';
 import { encryptContent, decryptContent } from './lib/crypto';
 import Modal from './components/Modal';
@@ -20,7 +19,8 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
-    return parseInt(localStorage.getItem('zenmark-sidebar-width'), 10) || 250;
+    const saved = parseInt(localStorage.getItem('zenmark-sidebar-width'), 10);
+    return saved && saved >= 236 ? saved : 268;
   });
   const [isResizing, setIsResizing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -28,7 +28,8 @@ function App() {
   const [saveStatus, setSaveStatus] = useState('saved');
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('zenmark-theme') || 'dark';
+    const saved = localStorage.getItem('zenmark-theme');
+    return saved === 'light' || saved === 'dark' ? saved : 'dark';
   });
   const saveTimeoutRef = useRef(null);
   const editorRef = useRef(null);
@@ -116,7 +117,7 @@ function App() {
     document.body.style.userSelect = 'none';
 
     const handleMouseMove = (moveEvent) => {
-      const newWidth = Math.max(200, Math.min(450, moveEvent.clientX));
+      const newWidth = Math.max(236, Math.min(450, moveEvent.clientX));
       setSidebarWidth(newWidth);
       localStorage.setItem('zenmark-sidebar-width', newWidth);
     };
@@ -137,15 +138,14 @@ function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('zenmark-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'light' ? '#ffffff' : '#0d1017');
+    }
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
-    const themes = ['light', 'dark', 'sepia', 'cyberpunk', 'ocean', 'forest'];
-    setTheme(prev => {
-      const idx = themes.indexOf(prev);
-      const nextIdx = (idx + 1) % themes.length;
-      return themes[nextIdx];
-    });
+    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
   // Load notes and folders on mount
@@ -202,13 +202,13 @@ function App() {
       setNotes(prev => [newNote, ...prev]);
       setActiveNoteId(newNote.id);
       setShowAbout(false);
-      if (window.innerWidth < 768) setSidebarOpen(false);
+      if (isMobile) setSidebarOpen(false);
       return newNote;
     } catch (err) {
       console.error("Failed to create note:", err);
       return null;
     }
-  }, [saveNote]);
+  }, [saveNote, isMobile]);
 
   const deriveTitle = useCallback((content) => {
     if (!content) return '';
@@ -762,7 +762,6 @@ function App() {
           content: encrypted,
           locked: true,
           lockedTitle: activeNote.title,
-          title: `🔒 ${activeNote.title}`,
           updatedAt: new Date().toISOString(),
         };
         // Update in-memory state to the locked (encrypted) state and do not add to unlockedNotes
@@ -909,7 +908,11 @@ function App() {
   }
 
   if (loading) {
-    return <div style={{ display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center' }}>Loading ZenMark...</div>;
+    return (
+      <div style={{ display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-app)', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+        Loading ZenMark...
+      </div>
+    );
   }
 
   return (
@@ -945,7 +948,6 @@ function App() {
             onShowAbout={() => { setShowAbout(true); if (isMobile) setSidebarOpen(false); }}
             theme={theme}
             onToggleTheme={toggleTheme}
-            onChangeTheme={setTheme}
             onImportFile={handleImportFile}
             onExportAll={handleExportAll}
             onCloseSidebar={() => setSidebarOpen(false)}
@@ -993,8 +995,19 @@ function App() {
       ) : !activeNote ? (
         <WelcomeScreen
           onCreateNote={handleCreateNote}
+          onImportFile={handleImportFile}
           isMobile={isMobile}
-          onOpenSidebar={() => setSidebarOpen(true)}
+          sidebarVisible={sidebarVisible}
+          onOpenSidebar={() => {
+            if (isMobile) {
+              setSidebarOpen(true);
+            } else {
+              setSidebarVisible(prev => !prev);
+            }
+          }}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onShowAbout={() => setShowAbout(true)}
         />
       ) : (
         <Editor

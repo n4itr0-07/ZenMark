@@ -3,7 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { FileText, Download, Save, AlertCircle, ArrowLeft, Lock, Clock, Loader2, ExternalLink, Copy, Check, Eye, EyeOff, Shield } from 'lucide-react';
+import { FileText, Download, Save, AlertCircle, ArrowLeft, Lock, Clock, Loader2, Copy, Check, Eye, EyeOff, Shield } from 'lucide-react';
 import { fetchSharedNote, getShareParams, decryptSharedPassword } from '../lib/sharing';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -202,7 +202,7 @@ const SharedNoteViewer = ({ onSaveToNotes, onGoHome, theme }) => {
     let codeBlockCounter = 0;
 
     const markdownComponents = {
-        code({ node, inline, className, children, ...props }) {
+        code({ inline, className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || '');
             const language = match ? match[1] : '';
             const codeString = String(children).replace(/\n$/, '');
@@ -273,7 +273,7 @@ const SharedNoteViewer = ({ onSaveToNotes, onGoHome, theme }) => {
                             </button>
                         </div>
                         <SyntaxHighlighter
-                            style={['dark', 'cyberpunk', 'ocean', 'forest'].includes(theme) ? oneDark : oneLight}
+                            style={theme === 'dark' ? oneDark : oneLight}
                             language={language || 'text'}
                             PreTag="div"
                             customStyle={{
@@ -436,7 +436,7 @@ const SharedNoteViewer = ({ onSaveToNotes, onGoHome, theme }) => {
                         <ArrowLeft size={14} />
                         Create your own notes
                     </button>
-                    <span className="sv-footer-brand">Powered by <strong>ZenMark</strong></span>
+                    <span className="sv-footer-brand"><strong>ZenMark</strong> · Developed by Zahid Mujtaba Mir</span>
                 </div>
             </div>
         );

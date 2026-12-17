@@ -4,7 +4,6 @@ import { createShareLink, EXPIRE_OPTIONS } from '../lib/sharing';
 
 const ShareModal = ({ isOpen, onClose, note }) => {
     const [shareUrl, setShareUrl] = useState('');
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [copied, setCopied] = useState(false);
     const [expire, setExpire] = useState('1week');
@@ -29,7 +28,6 @@ const ShareModal = ({ isOpen, onClose, note }) => {
 
     const handleShare = async () => {
         setStep('generating');
-        setLoading(true);
         setError('');
 
         const result = await createShareLink({
@@ -37,8 +35,6 @@ const ShareModal = ({ isOpen, onClose, note }) => {
             content: note.content,
             format: note.format || 'markdown'
         }, { expire, password: password || undefined });
-
-        setLoading(false);
 
         if (result.success) {
             setShareUrl(result.url);
@@ -54,7 +50,7 @@ const ShareModal = ({ isOpen, onClose, note }) => {
             await navigator.clipboard.writeText(shareUrl);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
-        } catch (err) {
+        } catch {
             const textarea = document.createElement('textarea');
             textarea.value = shareUrl;
             document.body.appendChild(textarea);

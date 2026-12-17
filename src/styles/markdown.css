@@ -15,7 +15,7 @@
     margin-bottom: 0.8em;
     font-weight: 700;
     line-height: 1.25;
-    color: #fff;
+    color: var(--text-primary);
 }
 
 .markdown-body h1 {
@@ -49,14 +49,14 @@
 
 .markdown-body code {
     font-family: var(--font-mono);
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--bg-card);
     padding: 0.2em 0.4em;
     border-radius: 4px;
     font-size: 0.9em;
 }
 
 .markdown-body pre {
-    background: #1e1e1e;
+    background: var(--code-bg);
     padding: 16px;
     border-radius: 8px;
     overflow-x: auto;
@@ -106,7 +106,7 @@
 }
 
 .markdown-body th {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--bg-card);
     font-weight: 600;
 }
 

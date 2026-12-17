@@ -1,84 +1,177 @@
-import React from 'react';
-import { FileText, Zap, Lock, Wifi, Download, Keyboard, Plus, Rocket, Lightbulb } from 'lucide-react';
+import React, { useRef } from 'react';
+import {
+    FileCode2,
+    HardDrive,
+    Lock,
+    FolderTree,
+    Columns2,
+    Download,
+    Plus,
+    Upload,
+    PanelLeft,
+    PanelLeftClose,
+    Menu,
+    Sun,
+    Moon,
+    Info,
+} from 'lucide-react';
 
-const WelcomeScreen = ({ onCreateNote, isMobile, onOpenSidebar }) => {
+const CAPABILITIES = [
+    {
+        icon: FileCode2,
+        title: 'Markdown, Math & Diagrams',
+        desc: 'GFM tables, task lists, KaTeX equations, Mermaid charts, and syntax-highlighted code.',
+    },
+    {
+        icon: HardDrive,
+        title: 'Offline IndexedDB Storage',
+        desc: 'Notes and folders save automatically in your browser with local version snapshots.',
+    },
+    {
+        icon: Lock,
+        title: 'AES-256 Encryption',
+        desc: 'Password-lock individual notes locally or share via end-to-end encrypted links.',
+    },
+    {
+        icon: FolderTree,
+        title: 'Folders, Tags & Backlinks',
+        desc: 'Nested folders, tag filters, [[wiki-links]], and an interactive task tracker.',
+    },
+    {
+        icon: Columns2,
+        title: 'Split View & Slash Commands',
+        desc: 'Scroll-synced preview, "/" command menu, table of contents, and focus mode.',
+    },
+    {
+        icon: Download,
+        title: 'Portable Export & Backup',
+        desc: 'Export notes as .md or .txt, print cleanly, or back up everything as JSON.',
+    },
+];
+
+const WelcomeScreen = ({
+    onCreateNote,
+    onImportFile,
+    isMobile,
+    sidebarVisible = true,
+    onOpenSidebar,
+    theme = 'dark',
+    onToggleTheme,
+    onShowAbout,
+}) => {
+    const fileInputRef = useRef(null);
+
     return (
         <div className="welcome-container">
+            <div className="welcome-topbar">
+                <div className="welcome-topbar-brand">
+                    <button
+                        className="icon-btn"
+                        onClick={onOpenSidebar}
+                        title={isMobile ? 'Open Sidebar' : (sidebarVisible ? 'Hide Sidebar' : 'Show Sidebar')}
+                    >
+                        {isMobile ? <Menu size={18} /> : (sidebarVisible ? <PanelLeftClose size={18} /> : <PanelLeft size={18} />)}
+                    </button>
+                    {(!sidebarVisible || isMobile) && <span>ZenMark</span>}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                        className="icon-btn"
+                        onClick={onToggleTheme}
+                        title={theme === 'dark' ? 'Switch to Light Mode (Alt+T)' : 'Switch to Dark Mode (Alt+T)'}
+                    >
+                        {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+                    </button>
+                    {onShowAbout && (
+                        <button
+                            className="icon-btn"
+                            onClick={onShowAbout}
+                            title="About ZenMark"
+                        >
+                            <Info size={17} />
+                        </button>
+                    )}
+                </div>
+            </div>
+
             <div className="welcome-content-wrapper">
-                {/* Hero */}
                 <div className="welcome-hero">
-                    <h1 className="welcome-title">
-                        Welcome to ZenMark
-                    </h1>
+                    <h1 className="welcome-title">ZenMark</h1>
                     <p className="welcome-subtitle">
-                        A beautiful, offline-capable markdown note-taking app.<br />
-                        <strong style={{ color: 'var(--text-primary)' }}>No account needed. 100% private.</strong>
+                        Offline-first Markdown workspace stored locally in your browser. No accounts, no tracking, zero cloud lock-in.
                     </p>
                 </div>
 
-                {/* CTA Buttons */}
                 <div className="welcome-actions">
                     <button
                         onClick={() => onCreateNote('blank')}
                         className="welcome-btn-primary"
                     >
-                        <Plus size={20} />
-                        Create Your First Note
+                        <Plus size={18} />
+                        New Note
                     </button>
-                    {/* Always show Open Menu on mobile, or check isMobile prop logic */}
+                    {onImportFile && (
+                        <>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept=".md,.txt,.json"
+                                onChange={onImportFile}
+                                style={{ display: 'none' }}
+                            />
+                            <button
+                                onClick={() => fileInputRef.current?.click()}
+                                className="welcome-btn-secondary"
+                            >
+                                <Upload size={17} />
+                                Import .md / .json
+                            </button>
+                        </>
+                    )}
                     {isMobile && (
                         <button
                             onClick={onOpenSidebar}
                             className="welcome-btn-secondary"
                         >
-                            Open Menu
+                            <PanelLeft size={17} />
+                            Browse Notes
                         </button>
                     )}
                 </div>
 
-                {/* Features Grid */}
+                <div className="welcome-section-label">Core Capabilities</div>
                 <div className="welcome-features-grid">
-                    {[
-                        { icon: FileText, title: 'Full Markdown', desc: 'Headers, lists, code blocks, tables & more' },
-                        { icon: Lock, title: '100% Private', desc: 'All data stays on your device' },
-                        { icon: Wifi, title: 'Works Offline', desc: 'No internet? No problem!' },
-                        { icon: Zap, title: 'Fast & Light', desc: 'Instant loading, zero lag' },
-                        { icon: Download, title: 'Export Anytime', desc: 'Download as .md or backup all' },
-                        { icon: Keyboard, title: 'Keyboard Shortcuts', desc: 'Ctrl+B, Ctrl+I, Ctrl+K & more' },
-                    ].map((feature, i) => (
-                        <div key={i} className="feature-card">
-                            <feature.icon size={24} color="var(--primary-color)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                            <div>
-                                <h3 className="feature-title">
-                                    {feature.title}
-                                </h3>
-                                <p className="feature-desc">
-                                    {feature.desc}
-                                </p>
+                    {CAPABILITIES.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                            <div key={item.title} className="feature-card">
+                                <div className="feature-icon-wrap">
+                                    <Icon size={18} />
+                                </div>
+                                <div>
+                                    <h3 className="feature-title">{item.title}</h3>
+                                    <p className="feature-desc">{item.desc}</p>
+                                </div>
                             </div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
 
-                {/* Quick Start Guide */}
-                <div className="quick-start-card">
-                    <h3 className="feature-title" style={{ fontSize: '1rem', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center' }}>
-                        <Rocket size={18} color="var(--primary-color)" />
-                        <span>Quick Start</span>
-                    </h3>
-                    <ol className="quick-start-list">
-                        <li>Click <strong>"Create Your First Note"</strong> above</li>
-                        <li>Write in Markdown (or plain text)</li>
-                        <li>Your notes auto-save locally</li>
-                        <li>Use the sidebar to manage all your notes</li>
-                    </ol>
+                <div className="welcome-footer">
+                    <div className="welcome-credit">
+                        Developed by <strong>Zahid Mujtaba Mir</strong>
+                    </div>
+                    <div className="welcome-footer-links">
+                        <span>New note: <kbd className="kbd">Alt+N</kbd></span>
+                        <span>Theme: <kbd className="kbd">Alt+T</kbd></span>
+                        {onShowAbout && (
+                            <button className="welcome-text-btn" onClick={onShowAbout}>
+                                <Info size={13} />
+                                About
+                            </button>
+                        )}
+                    </div>
                 </div>
-
-                {/* Footer hint */}
-                <p className="welcome-footer" style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
-                    <Lightbulb size={14} color="var(--warning)" style={{ flexShrink: 0 }} />
-                    <span>Tip: {isMobile ? 'Tap the ☰ menu' : 'Use the sidebar'} to access templates, themes & more</span>
-                </p>
             </div>
         </div>
     );

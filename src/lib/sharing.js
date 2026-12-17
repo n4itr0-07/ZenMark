@@ -312,7 +312,9 @@ export async function fetchSharedNote(pasteId, keyBase58) {
                     timeToLive: result.meta?.time_to_live
                 };
             }
-        } catch { }
+        } catch {
+            // Content is plain markdown/text rather than password-protected JSON
+        }
 
         let title = 'Shared Note';
         let content = rawContent;

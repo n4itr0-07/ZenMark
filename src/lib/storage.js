@@ -85,59 +85,59 @@ export const noteTemplates = {
     },
     meeting: {
         name: 'Meeting Notes',
-        content: `# 📋 Meeting Notes
+        content: `# Meeting Notes
 
 > **Date:** ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}  
-> **Time:** 
+> **Time:**  
 > **Location:** 
 
-## 👥 Attendees
+## Attendees
 - [ ] 
 - [ ] 
 
 ---
 
-## 📌 Agenda
+## Agenda
 1. 
 2. 
 3. 
 
-## 💬 Discussion Summary
+## Discussion Summary
 
 
-## ✅ Action Items
+## Action Items
 | Task | Owner | Due Date |
 |------|-------|----------|
 |  |  |  |
 
-## 📅 Next Meeting
+## Next Meeting
 - **Date:** 
 - **Topics to follow up:** 
 `
     },
     todo: {
         name: 'To-Do List',
-        content: `# ✅ To-Do List
+        content: `# To-Do List
 
 > Created: ${new Date().toLocaleDateString()}
 
-## 🔴 High Priority
+## High Priority
 - [ ] 
 - [ ] 
 
-## 🟡 Medium Priority
+## Medium Priority
 - [ ] 
 - [ ] 
 
-## 🟢 Low Priority
+## Low Priority
 - [ ] 
 
 ---
 
-## ⏳ In Progress
+## In Progress
 - [ ] 
 
-## ✔️ Completed
+## Completed
 - [x] Example completed task
 
 ---
@@ -146,92 +146,83 @@ export const noteTemplates = {
     },
     journal: {
         name: 'Daily Journal',
-        content: `# 📓 Daily Journal
+        content: `# Daily Journal
 
 > **${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}**
 
-## 🌅 Morning Intentions
+## Morning Intentions
 *What do I want to accomplish today?*
 - 
 
-## 📝 Notes & Thoughts
+## Notes & Thoughts
 
 
-## 🎯 Key Accomplishments
+## Key Accomplishments
 - 
 
-## 💡 What I Learned
+## What I Learned
 
 
-## 🙏 Gratitude
-*3 things I'm grateful for today:*
-1. 
-2. 
-3. 
-
-## 🌙 Reflection
+## Reflection
 *How was today overall? What could be improved?*
 
-
----
-*"The only way to do great work is to love what you do." - Steve Jobs*
 `
     },
     project: {
         name: 'Project Doc',
-        content: `# 🚀 Project: [Name]
+        content: `# Project: [Name]
 
-## 📋 Overview
+## Overview
 Brief description of what this project is about.
 
-## 🎯 Goals & Objectives
+## Goals & Objectives
 - [ ] Primary goal
 - [ ] Secondary goal
 
-## 📊 Status
+## Status
 | Phase | Status | Progress |
 |-------|--------|----------|
-| Planning | ✅ Done | 100% |
-| Design | 🔄 In Progress | 50% |
-| Development | ⏳ Pending | 0% |
-| Testing | ⏳ Pending | 0% |
-| Launch | ⏳ Pending | 0% |
+| Planning | Done | 100% |
+| Design | In Progress | 50% |
+| Development | Pending | 0% |
+| Testing | Pending | 0% |
+| Launch | Pending | 0% |
 
-## 📅 Timeline
+## Timeline
 - **Start Date:** 
 - **Target Completion:** 
 
-## 👥 Team
+## Team
 | Name | Role |
 |------|------|
 |  | Project Lead |
 |  | Developer |
 
-## 📝 Requirements
+## Requirements
 ### Must Have
 - 
 
 ### Nice to Have
 - 
 
-## 🔗 Resources & Links
+## Resources & Links
 - 
 
-## 📌 Notes
+## Notes
 - 
 `
     },
     code: {
         name: 'Code Snippet',
-        content: `# 💻 Code Snippet
+        content: `# Code Snippet
 
 > **Language:** JavaScript  
 > **Category:** Utility
 
-## 📝 Description
+## Description
 What does this code do?
 
-## 🔧 Code
+## Code
 
 \`\`\`javascript
 // Your code here
@@ -240,7 +231,7 @@ function example() {
 }
 \`\`\`
 
-## 📖 Usage
+## Usage
 
 \`\`\`javascript
 // How to use this code
@@ -248,15 +239,15 @@ const result = example();
 console.log(result);
 \`\`\`
 
-## ⚙️ Parameters
+## Parameters
 | Name | Type | Description |
 |------|------|-------------|
 | param1 | string | Description |
 
-## 📤 Returns
+## Returns
 - \`string\` - Description of return value
 
-## 📌 Notes
+## Notes
 - Important considerations
 - Edge cases to be aware of
 `

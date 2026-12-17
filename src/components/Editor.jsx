@@ -3,7 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, ShieldCheck, HelpCircle, FileText, Clock, RotateCcw, Trash2 } from 'lucide-react';
+import { Eye, Edit3, Columns, Download, Type, Hash, PanelLeftClose, PanelLeft, Copy, Check, Save, Loader2, Bold, Italic, Link, Code, List, Maximize2, Minimize2, Printer, Strikethrough, Heading2, Quote, Code2, Menu, Share2, Tag, X, Table, ListChecks, Image, Minus, Heading1, Lock, Unlock, ShieldCheck, HelpCircle, FileText, Clock, RotateCcw, Trash2, MoreVertical } from 'lucide-react';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
@@ -100,15 +100,34 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     const [unlockError, setUnlockError] = useState(false);
     const [isInputFocused, setIsInputFocused] = useState(false);
     const [showTrashBanner, setShowTrashBanner] = useState(false);
+    const [showMobileActions, setShowMobileActions] = useState(false);
 
     useEffect(() => {
         setUnlockError(false);
         setShake(false);
         setIsInputFocused(false);
+        setShowMobileActions(false);
+        setShowTablePicker(false);
     }, [activeNote?.id]);
 
     useEffect(() => {
-        if (activeNote && activeNote.deletedAt) {
+        if (!showMobileActions && !showTablePicker) return;
+        const handleEscape = (e) => {
+            if (e.key === 'Escape') {
+                setShowMobileActions(false);
+                setShowTablePicker(false);
+            }
+        };
+        document.addEventListener('keydown', handleEscape);
+        return () => document.removeEventListener('keydown', handleEscape);
+    }, [showMobileActions, showTablePicker]);
+
+    const activeNoteId = activeNote?.id;
+    const activeNoteDeletedAt = activeNote?.deletedAt;
+    const activeNoteFormat = activeNote?.format;
+
+    useEffect(() => {
+        if (activeNoteId && activeNoteDeletedAt) {
             setShowTrashBanner(true);
             const timer = setTimeout(() => {
                 setShowTrashBanner(false);
@@ -117,10 +136,10 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         } else {
             setShowTrashBanner(false);
         }
-    }, [activeNote?.id, activeNote?.deletedAt]);
+    }, [activeNoteId, activeNoteDeletedAt]);
 
     useEffect(() => {
-        if (!activeNote || !activeNote.id) {
+        if (!activeNoteId) {
             setHistorySnapshots([]);
             return;
         }
@@ -128,7 +147,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         let active = true;
         const loadHistory = async () => {
             try {
-                const snapshots = await getNoteHistory(activeNote.id);
+                const snapshots = await getNoteHistory(activeNoteId);
                 if (active) {
                     setHistorySnapshots(snapshots);
                 }
@@ -138,7 +157,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         };
         loadHistory();
         return () => { active = false; };
-    }, [activeNote?.id, showBottomPanel, bottomPanelTab]);
+    }, [activeNoteId, showBottomPanel, bottomPanelTab]);
 
     const handleCompareHistory = (snapshot) => {
         setCompareSnapshot(snapshot);
@@ -337,13 +356,13 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
 
     // Reset view mode when switching notes
     useEffect(() => {
-        if (activeNote) {
-            const noteFormat = activeNote.format || 'markdown';
-            if (noteFormat === 'text' && (viewMode === 'split' || viewMode === 'preview')) {
-                setViewMode('edit');
+        if (activeNoteId) {
+            const fmt = activeNoteFormat || 'markdown';
+            if (fmt === 'text') {
+                setViewMode(prev => (prev === 'split' || prev === 'preview' ? 'edit' : prev));
             }
         }
-    }, [activeNote?.id, activeNote?.format]);
+    }, [activeNoteId, activeNoteFormat]);
 
     const handleCopyCode = async (code, id) => {
         try {
@@ -355,24 +374,17 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
         }
     };
 
-    if (!activeNote) {
-        return (
-            <div className="main-content" style={{ alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-                <p>Select a note or create a new one to start writing.</p>
-            </div>
-        );
-    }
+    const noteFormat = activeNote?.format || 'markdown';
+    const noteTags = Array.isArray(activeNote?.tags) ? activeNote.tags : [];
 
-    const noteFormat = activeNote.format || 'markdown';
-    const noteTags = Array.isArray(activeNote.tags) ? activeNote.tags : [];
-
-    const onEditField = (field, value) => {
+    const onEditField = useCallback((field, value) => {
+        if (!activeNote) return;
         onUpdateNote({
             ...activeNote,
             [field]: value,
             updatedAt: new Date().toISOString(),
         });
-    };
+    }, [activeNote, onUpdateNote]);
 
     const toggleFormat = () => {
         onEditField('format', noteFormat === 'markdown' ? 'text' : 'markdown');
@@ -679,7 +691,6 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     const handleStrikethrough = useCallback(() => insertFormatting('~~'), [insertFormatting]);
     const handleHeading = useCallback(() => insertFormatting('## ', ''), [insertFormatting]);
     const handleQuote = useCallback(() => insertFormatting('> ', ''), [insertFormatting]);
-    const handleHorizontalRule = useCallback(() => insertFormatting('\n---\n', ''), [insertFormatting]);
 
     const handleInsertTable = useCallback((rows, cols) => {
         let md = '\n';
@@ -822,7 +833,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     const handleTOCClick = useCallback((heading) => {
         if (viewMode === 'edit') {
             const textarea = textareaRef.current;
-            if (textarea) {
+            if (textarea && activeNote?.content) {
                 textarea.focus();
                 const lines = activeNote.content.split('\n');
                 let charPos = 0;
@@ -843,36 +854,15 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                 }
             }
         }
-    }, [viewMode, activeNote.content]);
+    }, [viewMode, activeNote?.content]);
 
-    const handleTagInputKeyDown = (e) => {
-        if (e.key === 'Enter' || e.key === ',') {
-            e.preventDefault();
-            const tag = tagInput.trim().toLowerCase().replace(/#/g, '');
-            if (tag) {
-                const currentTags = Array.isArray(activeNote.tags) ? activeNote.tags : [];
-                if (!currentTags.includes(tag)) {
-                    const newTags = [...currentTags, tag];
-                    onUpdateNote({
-                        ...activeNote,
-                        tags: newTags,
-                        updatedAt: new Date().toISOString(),
-                    });
-                }
-            }
-            setTagInput('');
-        }
-    };
-
-    const handleRemoveTag = (tagToRemove) => {
-        const currentTags = Array.isArray(activeNote.tags) ? activeNote.tags : [];
-        const newTags = currentTags.filter(t => t !== tagToRemove);
-        onUpdateNote({
-            ...activeNote,
-            tags: newTags,
-            updatedAt: new Date().toISOString(),
-        });
-    };
+    if (!activeNote) {
+        return (
+            <div className="main-content" style={{ alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                <p>Select a note or create a new one to start writing.</p>
+            </div>
+        );
+    }
 
     const handleInsertImageClick = () => {
         fileInputRef.current?.click();
@@ -976,7 +966,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
     let h3Count = 0;
 
     const markdownComponents = {
-        code({ node, inline, className, children, ...props }) {
+        code({ inline, className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || '');
             const language = match ? match[1] : '';
             const codeString = String(children).replace(/\n$/, '');
@@ -1047,7 +1037,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             </button>
                         </div>
                         <SyntaxHighlighter
-                            style={['dark', 'cyberpunk', 'ocean', 'forest'].includes(theme) ? oneDark : oneLight}
+                            style={theme === 'dark' ? oneDark : oneLight}
                             language={language || 'text'}
                             PreTag="div"
                             customStyle={{
@@ -1178,172 +1168,178 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
 
     return (
         <div className="main-content">
-            <div className="toolbar" style={{ overflowX: 'auto' }}>
-                <button
-                    className="icon-btn"
-                    onClick={onToggleSidebar}
-                    title={isMobile ? 'Open Menu' : (sidebarVisible ? 'Hide Sidebar' : 'Show Sidebar')}
-                    style={{ marginRight: '8px', flexShrink: 0 }}
-                >
-                    {isMobile ? <Menu size={16} /> : (sidebarVisible ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />)}
-                </button>
-
-                <input
-                    className="file-title-input note-title-input"
-                    value={activeNote.title}
-                    onChange={(e) => onEditField('title', e.target.value)}
-                    placeholder="Note Title"
-                    style={{ minWidth: isMobile ? '100px' : '150px', flex: isMobile ? '1' : 'unset' }}
-                    disabled={isLockedAndNotUnlocked}
-                />
-
-                <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0, marginLeft: 'auto' }}>
+            <div className="toolbar">
+                <div className="toolbar-left">
                     <button
-                        className={`icon-btn ${noteFormat === 'markdown' ? 'active' : ''}`}
-                        onClick={toggleFormat}
-                        title={noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}
-                        disabled={isLockedAndNotUnlocked}
+                        className="icon-btn"
+                        onClick={onToggleSidebar}
+                        title={isMobile ? 'Open Menu' : (sidebarVisible ? 'Hide Sidebar' : 'Show Sidebar')}
                     >
-                        {noteFormat === 'markdown' ? <Hash size={16} /> : <Type size={16} />}
+                        {isMobile ? <Menu size={16} /> : (sidebarVisible ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />)}
                     </button>
 
-                    <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>
-
-                    <button
-                        className={`icon-btn ${viewMode === 'edit' ? 'active' : ''}`}
-                        onClick={() => setViewMode('edit')}
-                        title="Edit Mode"
+                    <input
+                        className="file-title-input note-title-input"
+                        value={isLockedAndNotUnlocked ? (activeNote.title || '').replace(/^🔒\s*/, '') : activeNote.title}
+                        onChange={(e) => onEditField('title', e.target.value)}
+                        placeholder="Note Title"
                         disabled={isLockedAndNotUnlocked}
-                    >
-                        <Edit3 size={16} />
-                    </button>
+                    />
+                </div>
 
-                    {noteFormat === 'markdown' && (
+                <div className="toolbar-right">
+                    {!isMobile && (
                         <>
                             <button
-                                className={`icon-btn ${viewMode === 'split' ? 'active' : ''}`}
-                                onClick={() => setViewMode('split')}
-                                title="Split View"
-                                style={{ display: window.innerWidth < 768 ? 'none' : 'flex' }}
+                                className={`icon-btn ${noteFormat === 'markdown' ? 'active' : ''}`}
+                                onClick={toggleFormat}
+                                title={noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}
                                 disabled={isLockedAndNotUnlocked}
                             >
-                                <Columns size={16} />
+                                {noteFormat === 'markdown' ? <Hash size={15} /> : <Type size={15} />}
                             </button>
-                            <button
-                                className={`icon-btn ${viewMode === 'preview' ? 'active' : ''}`}
-                                onClick={() => setViewMode('preview')}
-                                title="Preview Mode"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Eye size={16} />
-                            </button>
+                            <div className="toolbar-divider" />
                         </>
                     )}
 
-                    {!isMobile && <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>}
+                    <div className="view-mode-group">
+                        <button
+                            className={`icon-btn ${viewMode === 'edit' ? 'active' : ''}`}
+                            onClick={() => setViewMode('edit')}
+                            title="Edit Mode"
+                            disabled={isLockedAndNotUnlocked}
+                        >
+                            <Edit3 size={15} />
+                        </button>
 
-                    <button
-                        className="icon-btn"
-                        onClick={() => onDownload(activeNote, noteFormat === 'markdown' ? 'md' : 'txt')}
-                        title={`Download ${noteFormat === 'markdown' ? '.md' : '.txt'}`}
-                        disabled={isLockedAndNotUnlocked}
-                    >
-                        <Download size={16} />
-                    </button>
-                    <button
-                        className="icon-btn share-btn"
-                        onClick={onShare}
-                        title="Share Note"
-                        disabled={isLockedAndNotUnlocked}
-                    >
-                        <Share2 size={16} />
-                    </button>
-                    {isLocked ? (
-                        isLockedAndNotUnlocked ? (
-                            <button
-                                className="icon-btn active"
-                                onClick={() => {
-                                    const pwdInput = document.querySelector('input[name="password"]');
-                                    if (pwdInput) pwdInput.focus();
-                                }}
-                                title="This note is locked. Enter password below to unlock."
-                            >
-                                <Lock size={16} />
-                            </button>
-                        ) : (
+                        {noteFormat === 'markdown' && (
                             <>
+                                {!isMobile && (
+                                    <button
+                                        className={`icon-btn ${viewMode === 'split' ? 'active' : ''}`}
+                                        onClick={() => setViewMode('split')}
+                                        title="Split View"
+                                        disabled={isLockedAndNotUnlocked}
+                                    >
+                                        <Columns size={15} />
+                                    </button>
+                                )}
                                 <button
-                                    className="icon-btn"
-                                    onClick={() => onLockSession && onLockSession(activeNote.id)}
-                                    title="Lock Session (encrypt and close note)"
+                                    className={`icon-btn ${viewMode === 'preview' ? 'active' : ''}`}
+                                    onClick={() => setViewMode('preview')}
+                                    title="Preview Mode"
+                                    disabled={isLockedAndNotUnlocked}
                                 >
-                                    <Unlock size={16} style={{ color: 'var(--success, #10b981)' }} />
-                                </button>
-                                <button
-                                    className="icon-btn"
-                                    onClick={() => onPermanentlyUnlockNote && onPermanentlyUnlockNote(activeNote.id)}
-                                    title="Remove Protection (permanently decrypt note)"
-                                >
-                                    <ShieldCheck size={16} style={{ color: 'var(--primary-color)' }} />
+                                    <Eye size={15} />
                                 </button>
                             </>
-                        )
-                    ) : (
-                        <button
-                            className="icon-btn"
-                            onClick={onLockNote}
-                            title="Lock Note (encrypt with password)"
-                        >
-                            <Unlock size={16} />
-                        </button>
-                    )}
-                    <button
-                        className={`icon-btn ${showTOC ? 'active' : ''}`}
-                        onClick={() => setShowTOC(prev => !prev)}
-                        title="Table of Contents"
-                        disabled={isLockedAndNotUnlocked}
-                    >
-                        <List size={16} />
-                    </button>
-                    <button
-                        className={`icon-btn ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
-                        onClick={() => {
-                            if (showBottomPanel && bottomPanelTab === 'backlinks') {
-                                setShowBottomPanel(false);
-                            } else {
-                                setShowBottomPanel(true);
-                                setBottomPanelTab('backlinks');
-                            }
-                        }}
-                        title="Toggle Backlinks Panel"
-                        disabled={isLockedAndNotUnlocked}
-                    >
-                        <Link size={16} />
-                    </button>
-                    <button
-                        className={`icon-btn ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
-                        onClick={() => {
-                            if (showBottomPanel && bottomPanelTab === 'history') {
-                                setShowBottomPanel(false);
-                            } else {
-                                setShowBottomPanel(true);
-                                setBottomPanelTab('history');
-                            }
-                        }}
-                        title="Version History"
-                        disabled={isLockedAndNotUnlocked}
-                    >
-                        <Clock size={16} />
-                    </button>
-                    {!isMobile && (
+                        )}
+                    </div>
+
+                    {!isMobile ? (
                         <>
+                            <div className="toolbar-divider" />
+
+                            <button
+                                className="icon-btn"
+                                onClick={() => onDownload(activeNote, noteFormat === 'markdown' ? 'md' : 'txt')}
+                                title={`Download ${noteFormat === 'markdown' ? '.md' : '.txt'}`}
+                                disabled={isLockedAndNotUnlocked}
+                            >
+                                <Download size={15} />
+                            </button>
+                            <button
+                                className="icon-btn share-btn"
+                                onClick={onShare}
+                                title="Share Note"
+                                disabled={isLockedAndNotUnlocked}
+                            >
+                                <Share2 size={15} />
+                            </button>
+                            {isLocked ? (
+                                isLockedAndNotUnlocked ? (
+                                    <button
+                                        className="icon-btn active"
+                                        onClick={() => {
+                                            const pwdInput = document.querySelector('input[name="password"]');
+                                            if (pwdInput) pwdInput.focus();
+                                        }}
+                                        title="This note is locked. Enter password below to unlock."
+                                    >
+                                        <Lock size={15} />
+                                    </button>
+                                ) : (
+                                    <>
+                                        <button
+                                            className="icon-btn"
+                                            onClick={() => onLockSession && onLockSession(activeNote.id)}
+                                            title="Lock Session (encrypt and close note)"
+                                        >
+                                            <Unlock size={15} style={{ color: 'var(--success)' }} />
+                                        </button>
+                                        <button
+                                            className="icon-btn"
+                                            onClick={() => onPermanentlyUnlockNote && onPermanentlyUnlockNote(activeNote.id)}
+                                            title="Remove Protection (permanently decrypt note)"
+                                        >
+                                            <ShieldCheck size={15} style={{ color: 'var(--primary-color)' }} />
+                                        </button>
+                                    </>
+                                )
+                            ) : (
+                                <button
+                                    className="icon-btn"
+                                    onClick={onLockNote}
+                                    title="Lock Note (encrypt with password)"
+                                >
+                                    <Unlock size={15} />
+                                </button>
+                            )}
+                            <button
+                                className={`icon-btn ${showTOC ? 'active' : ''}`}
+                                onClick={() => setShowTOC(prev => !prev)}
+                                title="Table of Contents"
+                                disabled={isLockedAndNotUnlocked}
+                            >
+                                <List size={15} />
+                            </button>
+                            <button
+                                className={`icon-btn ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
+                                onClick={() => {
+                                    if (showBottomPanel && bottomPanelTab === 'backlinks') {
+                                        setShowBottomPanel(false);
+                                    } else {
+                                        setShowBottomPanel(true);
+                                        setBottomPanelTab('backlinks');
+                                    }
+                                }}
+                                title="Backlinks"
+                                disabled={isLockedAndNotUnlocked}
+                            >
+                                <Link size={15} />
+                            </button>
+                            <button
+                                className={`icon-btn ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
+                                onClick={() => {
+                                    if (showBottomPanel && bottomPanelTab === 'history') {
+                                        setShowBottomPanel(false);
+                                    } else {
+                                        setShowBottomPanel(true);
+                                        setBottomPanelTab('history');
+                                    }
+                                }}
+                                title="Version History"
+                                disabled={isLockedAndNotUnlocked}
+                            >
+                                <Clock size={15} />
+                            </button>
                             <button
                                 className="icon-btn"
                                 onClick={() => onDuplicate && onDuplicate(activeNote)}
                                 title="Duplicate Note"
                                 disabled={isLockedAndNotUnlocked}
                             >
-                                <Copy size={16} />
+                                <Copy size={15} />
                             </button>
                             <button
                                 className="icon-btn"
@@ -1351,7 +1347,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 title="Print Note"
                                 disabled={isLockedAndNotUnlocked}
                             >
-                                <Printer size={16} />
+                                <Printer size={15} />
                             </button>
                             <button
                                 className={`icon-btn ${focusMode ? 'active' : ''}`}
@@ -1359,25 +1355,183 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                 title={focusMode ? 'Exit Focus Mode' : 'Focus Mode'}
                                 disabled={isLockedAndNotUnlocked}
                             >
-                                {focusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                                {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                             </button>
                         </>
+                    ) : (
+                        <div style={{ position: 'relative' }}>
+                            <button
+                                className={`icon-btn ${showMobileActions ? 'active' : ''}`}
+                                onClick={() => setShowMobileActions(prev => !prev)}
+                                title="Note Actions"
+                                aria-label="Note Actions"
+                            >
+                                <MoreVertical size={16} />
+                            </button>
+                            {showMobileActions && (
+                                <>
+                                    <div className="dropdown-backdrop" onClick={() => setShowMobileActions(false)} />
+                                    <div className="dropdown-menu" style={{ minWidth: '195px' }}>
+                                        <button
+                                            className="dropdown-item"
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                toggleFormat();
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            {noteFormat === 'markdown' ? <Type size={14} /> : <Hash size={14} />}
+                                            <span>{noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}</span>
+                                        </button>
+                                        <button
+                                            className={`dropdown-item ${showTOC ? 'active' : ''}`}
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                setShowTOC(prev => !prev);
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <List size={14} />
+                                            <span>Table of Contents</span>
+                                        </button>
+                                        <button
+                                            className={`dropdown-item ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                if (showBottomPanel && bottomPanelTab === 'backlinks') {
+                                                    setShowBottomPanel(false);
+                                                } else {
+                                                    setShowBottomPanel(true);
+                                                    setBottomPanelTab('backlinks');
+                                                }
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <Link size={14} />
+                                            <span>Backlinks ({backlinks.length})</span>
+                                        </button>
+                                        <button
+                                            className={`dropdown-item ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                if (showBottomPanel && bottomPanelTab === 'history') {
+                                                    setShowBottomPanel(false);
+                                                } else {
+                                                    setShowBottomPanel(true);
+                                                    setBottomPanelTab('history');
+                                                }
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <Clock size={14} />
+                                            <span>History ({historySnapshots.length})</span>
+                                        </button>
+                                        <div className="dropdown-divider" />
+                                        <button
+                                            className="dropdown-item"
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                onShare();
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <Share2 size={14} />
+                                            <span>Share Note</span>
+                                        </button>
+                                        <button
+                                            className="dropdown-item"
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                onDownload(activeNote, noteFormat === 'markdown' ? 'md' : 'txt');
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <Download size={14} />
+                                            <span>Download {noteFormat === 'markdown' ? '.md' : '.txt'}</span>
+                                        </button>
+                                        <button
+                                            className="dropdown-item"
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                onDuplicate && onDuplicate(activeNote);
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <Copy size={14} />
+                                            <span>Duplicate Note</span>
+                                        </button>
+                                        <button
+                                            className="dropdown-item"
+                                            disabled={isLockedAndNotUnlocked}
+                                            onClick={() => {
+                                                onPrint();
+                                                setShowMobileActions(false);
+                                            }}
+                                        >
+                                            <Printer size={14} />
+                                            <span>Print Note</span>
+                                        </button>
+                                        <div className="dropdown-divider" />
+                                        {isLocked ? (
+                                            isLockedAndNotUnlocked ? (
+                                                <button
+                                                    className="dropdown-item"
+                                                    onClick={() => {
+                                                        setShowMobileActions(false);
+                                                        const pwdInput = document.querySelector('input[name="password"]');
+                                                        if (pwdInput) pwdInput.focus();
+                                                    }}
+                                                >
+                                                    <Lock size={14} />
+                                                    <span>Unlock Note</span>
+                                                </button>
+                                            ) : (
+                                                <>
+                                                    <button
+                                                        className="dropdown-item"
+                                                        onClick={() => {
+                                                            onLockSession && onLockSession(activeNote.id);
+                                                            setShowMobileActions(false);
+                                                        }}
+                                                    >
+                                                        <Lock size={14} />
+                                                        <span>Lock Session</span>
+                                                    </button>
+                                                    <button
+                                                        className="dropdown-item"
+                                                        onClick={() => {
+                                                            onPermanentlyUnlockNote && onPermanentlyUnlockNote(activeNote.id);
+                                                            setShowMobileActions(false);
+                                                        }}
+                                                    >
+                                                        <ShieldCheck size={14} />
+                                                        <span>Remove Password</span>
+                                                    </button>
+                                                </>
+                                            )
+                                        ) : (
+                                            <button
+                                                className="dropdown-item"
+                                                onClick={() => {
+                                                    onLockNote();
+                                                    setShowMobileActions(false);
+                                                }}
+                                            >
+                                                <Lock size={14} />
+                                                <span>Lock with Password</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     )}
                 </div>
             </div>
 
             {/* Formatting Toolbar - Only for Markdown */}
             {noteFormat === 'markdown' && showEditor && !isLockedAndNotUnlocked && (
-                <div className="formatting-toolbar" style={{
-                    display: 'flex',
-                    gap: '3px',
-                    padding: '4px 12px',
-                    borderBottom: '1px solid var(--border-subtle)',
-                    background: 'var(--glass-bg)',
-                    overflow: showTablePicker ? 'visible' : 'auto',
-                    WebkitOverflowScrolling: 'touch',
-                    flexShrink: 0,
-                }}>
+                <div className="formatting-toolbar">
                     <button className="icon-btn" onClick={handleBold} title="Bold (Ctrl+B)">
                         <Bold size={14} />
                     </button>
@@ -1387,7 +1541,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     <button className="icon-btn" onClick={handleStrikethrough} title="Strikethrough (Ctrl+Shift+S)">
                         <Strikethrough size={14} />
                     </button>
-                    <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>
+                    <div className="toolbar-divider" />
                     <button className="icon-btn" onClick={handleHeading} title="Heading (Ctrl+H)">
                         <Heading2 size={14} />
                     </button>
@@ -1397,7 +1551,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     <button className="icon-btn" onClick={handleList} title="List (Ctrl+Shift+L)">
                         <List size={14} />
                     </button>
-                    <div style={{ width: '1px', background: 'var(--border-subtle)', margin: '0 4px' }}></div>
+                    <div className="toolbar-divider" />
                     <button className="icon-btn" onClick={handleLink} title="Link (Ctrl+K)">
                         <Link size={14} />
                     </button>
@@ -1405,40 +1559,42 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                         <Image size={14} />
                     </button>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                        <button 
-                            className={`icon-btn ${showTablePicker ? 'active' : ''}`} 
-                            onClick={() => setShowTablePicker(!showTablePicker)} 
+                        <button
+                            className={`icon-btn ${showTablePicker ? 'active' : ''}`}
+                            onClick={() => setShowTablePicker(!showTablePicker)}
                             title="Insert Table"
                         >
                             <Table size={14} />
                         </button>
                         {showTablePicker && (
                             <>
-                                <div 
-                                    style={{ position: 'fixed', inset: 0, zIndex: 98 }} 
-                                    onClick={() => setShowTablePicker(false)} 
+                                <div
+                                    style={{ position: 'fixed', inset: 0, zIndex: 998 }}
+                                    onClick={() => setShowTablePicker(false)}
                                 />
-                                <div style={{
-                                    position: 'absolute',
-                                    top: '100%',
-                                    left: 0,
-                                    marginTop: '4px',
-                                    background: 'var(--bg-sidebar)',
-                                    border: '1px solid var(--border-subtle)',
-                                    borderRadius: '8px',
-                                    padding: '12px',
-                                    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3)',
-                                    zIndex: 99,
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                }}>
+                                <div
+                                    style={{
+                                        position: 'fixed',
+                                        top: isMobile ? '100px' : '92px',
+                                        left: '50%',
+                                        transform: 'translateX(-50%)',
+                                        background: 'var(--bg-elevated)',
+                                        border: '1px solid var(--border-strong)',
+                                        borderRadius: '8px',
+                                        padding: '12px',
+                                        boxShadow: 'var(--glass-shadow)',
+                                        zIndex: 999,
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                    }}
+                                >
                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
                                         {hoveredCell ? `${hoveredCell.r} x ${hoveredCell.c} Table` : 'Select Table Size'}
                                     </div>
-                                    <div 
-                                        style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '4px' }} 
+                                    <div
+                                        style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '4px' }}
                                         onMouseLeave={() => setHoveredCell(null)}
                                     >
                                         {Array.from({ length: 64 }).map((_, idx) => {
@@ -1453,11 +1609,10 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                                                     style={{
                                                         width: '16px',
                                                         height: '16px',
-                                                        border: '1px solid var(--border-subtle)',
+                                                        border: '1px solid var(--border-strong)',
                                                         borderRadius: '2px',
                                                         background: isHighlighted ? 'var(--primary-color)' : 'transparent',
                                                         cursor: 'pointer',
-                                                        transition: 'background 0.1s',
                                                     }}
                                                 />
                                             );
@@ -1477,17 +1632,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             )}
 
             {activeNote.deletedAt && showTrashBanner && (
-                <div className="trash-banner" style={{
-                    background: 'rgba(239, 68, 68, 0.15)',
-                    borderBottom: '1px solid rgba(239, 68, 68, 0.3)',
-                    padding: '10px 20px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    color: 'var(--text-primary)',
-                    fontSize: '0.9rem',
-                    flexShrink: 0
-                }}>
+                <div className="trash-banner">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <Trash2 size={16} color="var(--danger)" />
                         <span>This note is in the Trash. Edits are disabled.</span>
@@ -1848,61 +1993,59 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                 )}
 
                 {showTOC && (
-                    <div className="toc-panel" style={{
-                        width: '240px',
-                        borderLeft: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-sidebar)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        flexShrink: 0,
-                        height: '100%',
-                    }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
-                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>Table of Contents</span>
-                            <button className="icon-btn" onClick={() => setShowTOC(false)}>
-                                <X size={14} />
-                            </button>
+                    <>
+                        <div className="toc-backdrop" onClick={() => setShowTOC(false)} />
+                        <div className="toc-panel">
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+                                <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>Table of Contents</span>
+                                <button className="icon-btn" onClick={() => setShowTOC(false)}>
+                                    <X size={14} />
+                                </button>
+                            </div>
+                            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 12px' }}>
+                                {getHeadings(activeNote.content).length === 0 ? (
+                                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>No headings found</div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                        {getHeadings(activeNote.content).map(h => (
+                                            <button
+                                                key={h.id}
+                                                onClick={() => {
+                                                    handleTOCClick(h);
+                                                    if (isMobile) setShowTOC(false);
+                                                }}
+                                                style={{
+                                                    background: 'transparent',
+                                                    borderLeft: activeHeadingId === h.id ? '2px solid var(--primary-color)' : '2px solid transparent',
+                                                    borderTop: 'none',
+                                                    borderRight: 'none',
+                                                    borderBottom: 'none',
+                                                    textAlign: 'left',
+                                                    padding: '6px 8px',
+                                                    borderRadius: '4px',
+                                                    fontSize: '0.8rem',
+                                                    color: activeHeadingId === h.id ? 'var(--primary-color)' : 'var(--text-secondary)',
+                                                    backgroundColor: activeHeadingId === h.id ? 'var(--primary-soft)' : 'transparent',
+                                                    fontWeight: activeHeadingId === h.id ? 600 : 400,
+                                                    cursor: 'pointer',
+                                                    paddingLeft: `${(h.level - 1) * 12 + 8}px`,
+                                                    transition: 'all 0.15s',
+                                                    whiteSpace: 'nowrap',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    width: '100%',
+                                                    display: 'block'
+                                                }}
+                                                className="toc-item"
+                                            >
+                                                {h.title}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                        <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
-                            {getHeadings(activeNote.content).length === 0 ? (
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>No headings found</div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                    {getHeadings(activeNote.content).map(h => (
-                                        <button
-                                            key={h.id}
-                                            onClick={() => handleTOCClick(h)}
-                                            style={{
-                                                background: 'transparent',
-                                                borderLeft: activeHeadingId === h.id ? '2px solid var(--primary-color)' : '2px solid transparent',
-                                                borderTop: 'none',
-                                                borderRight: 'none',
-                                                borderBottom: 'none',
-                                                textAlign: 'left',
-                                                padding: '6px 8px',
-                                                borderRadius: '4px',
-                                                fontSize: '0.8rem',
-                                                color: activeHeadingId === h.id ? 'var(--primary-color)' : 'var(--text-secondary)',
-                                                backgroundColor: activeHeadingId === h.id ? 'rgba(59, 130, 246, 0.05)' : 'transparent',
-                                                fontWeight: activeHeadingId === h.id ? 600 : 400,
-                                                cursor: 'pointer',
-                                                paddingLeft: `${(h.level - 1) * 12 + 8}px`,
-                                                transition: 'all 0.15s',
-                                                whiteSpace: 'nowrap',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                width: '100%',
-                                                display: 'block'
-                                            }}
-                                            className="toc-item"
-                                        >
-                                            {h.title}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                    </>
                 )}
                     </>
                 )}
@@ -1921,7 +2064,7 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                     }}
                 >
                     {/* Panel Header with Tabs */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifycontent: 'space-between', padding: '8px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
                         <div style={{ display: 'flex', gap: '16px' }}>
                             <button
                                 onClick={() => setBottomPanelTab('backlinks')}
@@ -2198,23 +2341,14 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
             )}
 
             {/* Status Bar */}
-            <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '8px 20px',
-                borderTop: '1px solid var(--border-subtle)',
-                background: 'var(--bg-sidebar)',
-                fontSize: '0.75rem',
-                color: 'var(--text-secondary)',
-            }}>
-                <div style={{ display: 'flex', gap: '16px' }}>
+            <div className="status-bar">
+                <div className="status-bar-metrics">
                     <span>{wordCount} words</span>
-                    <span>{charCount} chars</span>
-                    <span>{lineCount} lines</span>
+                    <span className="status-hide-sm">{charCount} chars</span>
+                    <span className="status-hide-sm">{lineCount} lines</span>
                     <span style={{ color: 'var(--primary-color)' }}>{readingTime}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div className="status-bar-right">
                     <button
                         onClick={onOpenShortcuts}
                         style={{
@@ -2225,35 +2359,31 @@ const Editor = ({ activeNote, onUpdateNote, onDownload, onToggleSidebar, sidebar
                             display: 'flex',
                             alignItems: 'center',
                             gap: '4px',
-                            fontSize: '0.75rem',
+                            fontSize: '0.74rem',
                             padding: '2px 6px',
                             borderRadius: '4px',
-                            transition: 'color 0.2s',
-                            marginRight: '12px',
                         }}
-                        onMouseEnter={(e) => e.target.style.color = 'var(--text-primary)'}
-                        onMouseLeave={(e) => e.target.style.color = 'var(--text-muted)'}
+                        onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-muted)'; }}
                         title="Keyboard Shortcuts Guide"
                     >
                         <HelpCircle size={12} />
-                        <span>Shortcuts</span>
+                        <span className="status-hide-sm">Shortcuts</span>
                     </button>
                     {saveStatus === 'saving' && (
-                        <>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} />
                             <span>Saving...</span>
-                        </>
+                        </span>
                     )}
                     {saveStatus === 'saved' && (
-                        <>
-                            <Save size={12} style={{ color: 'var(--success)' }} />
-                            <span style={{ color: 'var(--success)' }}>Saved</span>
-                        </>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
+                            <Save size={12} />
+                            <span>Saved</span>
+                        </span>
                     )}
                     {saveStatus === 'unsaved' && (
-                        <>
-                            <span style={{ color: 'var(--text-secondary)' }}>Unsaved changes</span>
-                        </>
+                        <span style={{ color: 'var(--text-secondary)' }}>Unsaved</span>
                     )}
                 </div>
             </div>
