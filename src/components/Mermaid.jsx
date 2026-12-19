@@ -1,115 +1,199 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import mermaid from 'mermaid';
 
-// Config default options
+const MERMAID_FONT = 'Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+
+const DARK_THEME_VARS = {
+    darkMode: true,
+    background: '#111113',
+    primaryColor: '#161618',
+    primaryTextColor: '#f5f5f5',
+    primaryBorderColor: '#22c55e',
+    secondaryColor: '#1c1c1f',
+    secondaryTextColor: '#f5f5f5',
+    secondaryBorderColor: '#3f3f46',
+    tertiaryColor: '#131315',
+    tertiaryTextColor: '#d4d4d8',
+    tertiaryBorderColor: '#27272a',
+    lineColor: '#71717a',
+    textColor: '#f5f5f5',
+    mainBkg: '#161618',
+    nodeBorder: '#22c55e',
+    clusterBkg: '#131315',
+    clusterBorder: '#27272a',
+    titleColor: '#f5f5f5',
+    edgeLabelBackground: '#161618',
+    actorBkg: '#161618',
+    actorBorder: '#22c55e',
+    actorTextColor: '#f5f5f5',
+    actorLineColor: '#71717a',
+    signalColor: '#e4e4e7',
+    signalTextColor: '#f5f5f5',
+    labelBoxBkgColor: '#161618',
+    labelBoxBorderColor: '#27272a',
+    labelTextColor: '#f5f5f5',
+    loopTextColor: '#e4e4e7',
+    noteBkgColor: '#1c1c1f',
+    noteTextColor: '#f5f5f5',
+    noteBorderColor: '#22c55e',
+    fontFamily: MERMAID_FONT,
+};
+
+const LIGHT_THEME_VARS = {
+    darkMode: false,
+    background: '#f7f7f5',
+    primaryColor: '#ffffff',
+    primaryTextColor: '#18181b',
+    primaryBorderColor: '#16a34a',
+    secondaryColor: '#efefec',
+    secondaryTextColor: '#18181b',
+    secondaryBorderColor: '#d4d4d0',
+    tertiaryColor: '#f3f3f0',
+    tertiaryTextColor: '#27272a',
+    tertiaryBorderColor: '#d4d4d0',
+    lineColor: '#52525b',
+    textColor: '#18181b',
+    mainBkg: '#ffffff',
+    nodeBorder: '#16a34a',
+    clusterBkg: '#f3f3f0',
+    clusterBorder: '#d4d4d0',
+    titleColor: '#18181b',
+    edgeLabelBackground: '#f7f7f5',
+    actorBkg: '#ffffff',
+    actorBorder: '#16a34a',
+    actorTextColor: '#18181b',
+    actorLineColor: '#52525b',
+    signalColor: '#27272a',
+    signalTextColor: '#18181b',
+    labelBoxBkgColor: '#ffffff',
+    labelBoxBorderColor: '#d4d4d0',
+    labelTextColor: '#18181b',
+    loopTextColor: '#27272a',
+    noteBkgColor: '#efefec',
+    noteTextColor: '#18181b',
+    noteBorderColor: '#16a34a',
+    fontFamily: MERMAID_FONT,
+};
+
+let renderQueue = Promise.resolve();
+let renderSeq = 0;
+
+function enqueueMermaidRender(fn) {
+    const task = renderQueue.then(fn, fn);
+    renderQueue = task.catch(() => {});
+    return task;
+}
+
 mermaid.initialize({
     startOnLoad: false,
-    securityLevel: 'loose',
+    securityLevel: 'strict',
+    theme: 'base',
+    themeVariables: DARK_THEME_VARS,
 });
 
-const Mermaid = ({ chart, theme }) => {
-    const containerRef = useRef(null);
-    const [svg, setSvg] = useState('');
-    const [error, setError] = useState(null);
+function extractMermaidError(err) {
+    if (!err) return 'Failed to render diagram.';
+    if (err instanceof Error && err.message) return err.message;
+    if (typeof err === 'string') return err;
+    if (typeof err === 'object' && typeof err.str === 'string') return err.str;
+    return 'Failed to render diagram.';
+}
+
+function cleanupMermaidTempNodes(renderId) {
+    const ids = [`d${renderId}`, 'dmermaid'];
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el) el.remove();
+    }
+}
+
+const Mermaid = ({ chart = '', theme = 'dark' }) => {
+    const reactId = useId();
+    const safeBaseId = reactId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const trimmedChart = typeof chart === 'string' ? chart.trim() : '';
+    const activeTheme = theme === 'light' ? 'light' : 'dark';
+    const currentKey = `${activeTheme}::${trimmedChart}`;
+
+    const [renderState, setRenderState] = useState({
+        key: null,
+        svg: '',
+        error: null,
+    });
 
     useEffect(() => {
-        let isMounted = true;
-        
-        const renderChart = async () => {
-            if (!containerRef.current) return;
+        if (!trimmedChart) return undefined;
+
+        let cancelled = false;
+        const renderId = `mermaid-${safeBaseId || 'diagram'}-${++renderSeq}`;
+
+        enqueueMermaidRender(async () => {
+            if (cancelled) return;
             try {
-                setError(null);
-                
-                // Re-initialize mermaid with the active theme
                 mermaid.initialize({
                     startOnLoad: false,
-                    theme: theme === 'dark' ? 'dark' : 'default',
-                    securityLevel: 'loose',
+                    securityLevel: 'strict',
+                    theme: 'base',
+                    themeVariables: activeTheme === 'dark' ? DARK_THEME_VARS : LIGHT_THEME_VARS,
+                    fontFamily: MERMAID_FONT,
                 });
-                
-                const id = `mermaid-${Math.floor(Math.random() * 1000000)}`;
-                
-                // Clear any previous chart in container
-                containerRef.current.innerHTML = '';
-                
-                // Render using mermaid
-                const { svg: renderedSvg } = await mermaid.render(id, chart);
-                
-                if (isMounted) {
-                    setSvg(renderedSvg);
+
+                const { svg: renderedSvg } = await mermaid.render(renderId, trimmedChart);
+
+                if (!cancelled) {
+                    setRenderState({
+                        key: currentKey,
+                        svg: renderedSvg,
+                        error: null,
+                    });
                 }
             } catch (err) {
-                console.error('Mermaid render error:', err);
-                
-                // Extract error message
-                let errorMsg = 'Failed to render diagram';
-                if (err instanceof Error) {
-                    errorMsg = err.message;
-                } else if (typeof err === 'string') {
-                    errorMsg = err;
-                } else if (err.str) { // Mermaid syntax errors often put info in .str
-                    errorMsg = err.str;
-                }
-                
-                if (isMounted) {
-                    setError(errorMsg);
-                }
-                
-                // Clean up mermaid's error element from the DOM (sometimes it inserts one globally on failure)
-                const globalErrorDiv = document.getElementById('dmermaid');
-                if (globalErrorDiv) {
-                    globalErrorDiv.remove();
+                cleanupMermaidTempNodes(renderId);
+                if (!cancelled) {
+                    setRenderState({
+                        key: currentKey,
+                        svg: '',
+                        error: extractMermaidError(err),
+                    });
                 }
             }
-        };
+        });
 
-        renderChart();
-        
         return () => {
-            isMounted = false;
+            cancelled = true;
         };
-    }, [chart, theme]);
+    }, [trimmedChart, activeTheme, currentKey, safeBaseId]);
+
+    if (!trimmedChart) {
+        return null;
+    }
+
+    const isPending = renderState.key !== currentKey;
+    const error = !isPending ? renderState.error : null;
+    const svg = !isPending ? renderState.svg : '';
 
     if (error) {
         return (
-            <div style={{
-                padding: '16px',
-                border: '1px solid var(--danger)',
-                borderRadius: '8px',
-                background: 'rgba(239, 68, 68, 0.05)',
-                color: 'var(--danger)',
-                fontSize: '0.85rem',
-                margin: '1em 0',
-            }}>
-                <div style={{ fontWeight: 600, marginBottom: '6px' }}>Diagram Render Error</div>
-                <pre style={{
-                    margin: 0,
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '0.8rem',
-                    lineHeight: 1.5,
-                }}>{error}</pre>
+            <div className="mermaid-wrap mermaid-error" role="alert">
+                <div className="mermaid-error-title">Diagram render error</div>
+                <pre className="mermaid-error-msg">{error}</pre>
+            </div>
+        );
+    }
+
+    if (isPending || !svg) {
+        return (
+            <div className="mermaid-wrap mermaid-loading" aria-busy="true">
+                <span>Rendering diagram...</span>
             </div>
         );
     }
 
     return (
-        <div 
-            ref={containerRef} 
-            className="mermaid-diagram" 
-            dangerouslySetInnerHTML={{ __html: svg }} 
-            style={{
-                display: 'flex',
-                justifyContent: 'center',
-                background: 'var(--bg-card)',
-                padding: '16px',
-                borderRadius: '8px',
-                overflowX: 'auto',
-                border: '1px solid var(--border-subtle)',
-                margin: '1em 0',
-            }}
+        <div
+            className="mermaid-wrap mermaid-diagram"
+            dangerouslySetInnerHTML={{ __html: svg }}
         />
     );
 };
 
-export default Mermaid;
+export default React.memo(Mermaid);

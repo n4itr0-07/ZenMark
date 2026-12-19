@@ -1,22 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { X, Lock, Unlock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 
-const LockModal = ({ isOpen, onClose, mode, onSubmit }) => {
+const LockModalContent = ({ onClose, mode, onSubmit }) => {
     const [password, setPassword] = useState('');
     const [confirm, setConfirm] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
+    const titleId = useId();
+    const passwordId = useId();
+    const confirmId = useId();
 
     useEffect(() => {
-        if (!isOpen) return;
         const handleEscape = (e) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose?.();
+            }
         };
         document.addEventListener('keydown', handleEscape);
         return () => document.removeEventListener('keydown', handleEscape);
-    }, [isOpen, onClose]);
-
-    if (!isOpen) return null;
+    }, [onClose]);
 
     const isLocking = mode === 'lock';
     const title = isLocking ? 'Lock Note' : 'Unlock Note';
@@ -24,104 +27,137 @@ const LockModal = ({ isOpen, onClose, mode, onSubmit }) => {
     const handleSubmit = (e) => {
         e.preventDefault();
         setError('');
-        if (!password) { setError('Password is required'); return; }
-        if (isLocking && password !== confirm) { setError('Passwords do not match'); return; }
-        if (isLocking && password.length < 4) { setError('Password must be at least 4 characters'); return; }
-        onSubmit(password);
-        setPassword('');
-        setConfirm('');
+        if (!password) {
+            setError('Password is required');
+            return;
+        }
+        if (isLocking && password.length < 4) {
+            setError('Password must be at least 4 characters');
+            return;
+        }
+        if (isLocking && password !== confirm) {
+            setError('Passwords do not match');
+            return;
+        }
+        onSubmit?.(password);
     };
 
     return (
         <>
             <div className="modal-backdrop" onClick={onClose} />
-            <div className="modal" style={{ maxWidth: '380px' }}>
+            <div
+                className="modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                style={{ maxWidth: '380px' }}
+            >
                 <div className="modal-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {isLocking ? <Lock size={20} color="var(--primary-color)" /> : <Unlock size={20} color="var(--primary-color)" />}
-                        <h2 className="modal-title">{title}</h2>
+                        {isLocking
+                            ? <Lock size={19} color="var(--primary-color)" aria-hidden="true" />
+                            : <Unlock size={19} color="var(--primary-color)" aria-hidden="true" />}
+                        <h2 id={titleId} className="modal-title">{title}</h2>
                     </div>
-                    <button className="icon-btn" onClick={onClose}>
+                    <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={onClose}
+                        aria-label="Close modal"
+                    >
                         <X size={18} />
                     </button>
                 </div>
-                <form onSubmit={handleSubmit} style={{ padding: '16px 20px' }}>
+
+                <form onSubmit={handleSubmit} style={{ padding: '18px 20px' }}>
                     <div style={{ marginBottom: '12px' }}>
-                        <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px', display: 'block' }}>
+                        <label
+                            htmlFor={passwordId}
+                            style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px', display: 'block', fontWeight: 500 }}
+                        >
                             Password
                         </label>
                         <div style={{ position: 'relative' }}>
                             <input
+                                id={passwordId}
                                 type={showPassword ? 'text' : 'password'}
+                                className="custom-field has-action"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
+                                autoComplete={isLocking ? 'new-password' : 'current-password'}
                                 autoFocus
-                                style={{
-                                    width: '100%',
-                                    padding: '10px 40px 10px 12px',
-                                    background: 'var(--bg-card)',
-                                    border: '1px solid var(--border-subtle)',
-                                    borderRadius: '6px',
-                                    color: 'var(--text-primary)',
-                                    fontSize: '0.9rem',
-                                    outline: 'none',
-                                    boxSizing: 'border-box',
-                                }}
                                 placeholder={isLocking ? 'Enter password' : 'Enter password to unlock'}
                             />
                             <button
                                 type="button"
                                 className="icon-btn"
-                                onClick={() => setShowPassword(!showPassword)}
-                                style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)' }}
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                style={{
+                                    position: 'absolute',
+                                    right: '6px',
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    minWidth: '28px',
+                                    minHeight: '28px',
+                                    padding: '4px',
+                                }}
                             >
-                                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                             </button>
                         </div>
                     </div>
+
                     {isLocking && (
                         <div style={{ marginBottom: '12px' }}>
-                            <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px', display: 'block' }}>
+                            <label
+                                htmlFor={confirmId}
+                                style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px', display: 'block', fontWeight: 500 }}
+                            >
                                 Confirm Password
                             </label>
                             <input
+                                id={confirmId}
                                 type={showPassword ? 'text' : 'password'}
+                                className="custom-field"
                                 value={confirm}
                                 onChange={(e) => setConfirm(e.target.value)}
-                                style={{
-                                    width: '100%',
-                                    padding: '10px 12px',
-                                    background: 'var(--bg-card)',
-                                    border: '1px solid var(--border-subtle)',
-                                    borderRadius: '6px',
-                                    color: 'var(--text-primary)',
-                                    fontSize: '0.9rem',
-                                    outline: 'none',
-                                    boxSizing: 'border-box',
-                                }}
+                                autoComplete="new-password"
                                 placeholder="Confirm password"
                             />
                         </div>
                     )}
+
                     {error && (
-                        <div style={{ color: 'var(--error, #ef4444)', fontSize: '0.8rem', marginBottom: '12px' }}>
+                        <div role="alert" style={{ color: 'var(--danger)', fontSize: '0.8rem', marginBottom: '12px' }}>
                             {error}
                         </div>
                     )}
+
                     {isLocking && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '12px' }}>
-                            <ShieldCheck size={14} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '0.75rem', marginBottom: '14px' }}>
+                            <ShieldCheck size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
                             <span>AES-256 encryption — cannot be recovered without the password</span>
                         </div>
                     )}
+
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-                        <button type="submit" className="btn-primary">{isLocking ? 'Lock' : 'Unlock'}</button>
+                        <button type="button" className="btn-secondary" onClick={onClose}>
+                            Cancel
+                        </button>
+                        <button type="submit" className="btn-primary">
+                            {isLocking ? 'Lock' : 'Unlock'}
+                        </button>
                     </div>
                 </form>
             </div>
         </>
     );
+};
+
+const LockModal = ({ isOpen, onClose, mode, onSubmit }) => {
+    if (!isOpen) return null;
+    return <LockModalContent key={mode} onClose={onClose} mode={mode} onSubmit={onSubmit} />;
 };
 
 export default LockModal;

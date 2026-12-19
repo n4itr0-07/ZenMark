@@ -6,6 +6,8 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+  <meta name="referrer" content="no-referrer" />
   <title>ZenMark – Browser-Based Secure Note Taking App</title>
 
   <!-- SEO Meta Tags -->
@@ -24,7 +26,7 @@
   <meta property="og:url" content="https://zenmark.site/" />
 
   <!-- Theme Color -->
-  <meta name="theme-color" content="#0d1017" />
+  <meta name="theme-color" content="#0b0b0c" />
 
   <!-- PWA -->
   <meta name="mobile-web-app-capable" content="yes" />
@@ -38,13 +40,32 @@
   <!-- SPA Redirect Handler for GitHub Pages -->
   <script type="text/javascript">
     (function () {
-      var redirect = sessionStorage.getItem('spa-redirect');
-      if (redirect) {
-        sessionStorage.removeItem('spa-redirect');
-        var data = JSON.parse(redirect);
-        if (data.path && data.path !== '/' && data.path !== '/?redirect=true') {
-          history.replaceState(null, null, data.path);
+      var redirect = null;
+      try {
+        redirect = sessionStorage.getItem('spa-redirect');
+        if (redirect) {
+          sessionStorage.removeItem('spa-redirect');
         }
+      } catch (e) {
+        return;
+      }
+      if (!redirect) return;
+      try {
+        var data = JSON.parse(redirect);
+        if (!data || typeof data.path !== 'string') return;
+        var raw = data.path;
+        if (!raw || raw.charAt(0) !== '/' || raw.charAt(1) === '/' || raw.indexOf('\\') !== -1 || /[\x00-\x1f\x7f]/.test(raw)) {
+          return;
+        }
+        var parsed = new URL(raw, window.location.origin);
+        if (parsed.origin !== window.location.origin) return;
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+        var safePath = parsed.pathname + parsed.search + parsed.hash;
+        if (safePath.charAt(0) !== '/' || safePath.charAt(1) === '/') return;
+        if (safePath !== '/' && safePath !== '/?redirect=true') {
+          history.replaceState(null, '', safePath);
+        }
+      } catch (e) {
       }
     })();
   </script>

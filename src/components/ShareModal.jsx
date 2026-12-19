@@ -1,8 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { Share2, Copy, Check, AlertCircle, Link2, X, Clock, Loader2, Lock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useRef, useId } from 'react';
+import {
+    Share2,
+    Copy,
+    Check,
+    AlertCircle,
+    Link2,
+    X,
+    Clock,
+    Loader2,
+    Lock,
+    Eye,
+    EyeOff,
+    ShieldCheck,
+} from 'lucide-react';
 import { createShareLink, EXPIRE_OPTIONS } from '../lib/sharing';
 
-const ShareModal = ({ isOpen, onClose, note }) => {
+const ShareModalContent = ({ onClose, note }) => {
     const [shareUrl, setShareUrl] = useState('');
     const [error, setError] = useState('');
     const [copied, setCopied] = useState(false);
@@ -10,77 +23,106 @@ const ShareModal = ({ isOpen, onClose, note }) => {
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [step, setStep] = useState('options');
+    const copiedTimerRef = useRef(null);
+    const titleId = useId();
+    const passwordId = useId();
 
     useEffect(() => {
-        if (!isOpen) {
-            // Reset state when modal closes
-            setTimeout(() => {
-                setShareUrl('');
-                setError('');
-                setCopied(false);
-                setStep('options');
-                setExpire('1week');
-                setPassword('');
-                setShowPassword(false);
-            }, 200);
-            return;
-        }
         const handleEscape = (e) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose?.();
+            }
         };
         document.addEventListener('keydown', handleEscape);
-        return () => document.removeEventListener('keydown', handleEscape);
-    }, [isOpen, onClose]);
+        return () => {
+            document.removeEventListener('keydown', handleEscape);
+            if (copiedTimerRef.current) {
+                clearTimeout(copiedTimerRef.current);
+            }
+        };
+    }, [onClose]);
 
     const handleShare = async () => {
+        if (!note) {
+            setError('No active note to share.');
+            setStep('error');
+            return;
+        }
         setStep('generating');
         setError('');
 
-        const result = await createShareLink({
-            title: note.title,
-            content: note.content,
-            format: note.format || 'markdown'
-        }, { expire, password: password || undefined });
+        try {
+            const result = await createShareLink(
+                {
+                    title: note.title || 'Untitled',
+                    content: note.content || '',
+                    format: note.format || 'markdown',
+                },
+                { expire, password: password || undefined }
+            );
 
-        if (result.success) {
-            setShareUrl(result.url);
-            setStep('success');
-        } else {
-            setError(result.error);
+            if (result.success) {
+                setShareUrl(result.url);
+                setStep('success');
+            } else {
+                setError(result.error || 'Failed to create share link.');
+                setStep('error');
+            }
+        } catch (err) {
+            setError(err?.message || 'Failed to create share link.');
             setStep('error');
         }
+    };
+
+    const markCopied = () => {
+        setCopied(true);
+        if (copiedTimerRef.current) {
+            clearTimeout(copiedTimerRef.current);
+        }
+        copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
     };
 
     const copyToClipboard = async () => {
         try {
             await navigator.clipboard.writeText(shareUrl);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
+            markCopied();
         } catch {
             const textarea = document.createElement('textarea');
             textarea.value = shareUrl;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
             document.body.appendChild(textarea);
             textarea.select();
             document.execCommand('copy');
             document.body.removeChild(textarea);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
+            markCopied();
         }
     };
 
-    if (!isOpen) return null;
+    const selectedExpireLabel = EXPIRE_OPTIONS.find((o) => o.value === expire)?.label.toLowerCase() || expire;
 
     return (
         <>
             <div className="modal-backdrop" onClick={onClose} />
-
-            <div className="modal share-modal">
+            <div
+                className="modal share-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+            >
                 <div className="modal-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Share2 size={20} color="var(--primary-color)" />
-                        <h2 className="modal-title">Share Note</h2>
+                        <Share2 size={19} color="var(--primary-color)" aria-hidden="true" />
+                        <h2 id={titleId} className="modal-title">Share Note</h2>
                     </div>
-                    <button className="icon-btn" onClick={onClose}>
+                    <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={onClose}
+                        aria-label="Close modal"
+                    >
                         <X size={18} />
                     </button>
                 </div>
@@ -89,18 +131,21 @@ const ShareModal = ({ isOpen, onClose, note }) => {
                     {step === 'options' && (
                         <div className="share-options">
                             <p className="share-description">
-                                Create a secure, shareable link for <strong>"{note?.title || 'Untitled'}"</strong>
+                                Create a secure, shareable link for <strong>&ldquo;{note?.title || 'Untitled'}&rdquo;</strong>
                             </p>
 
                             <div className="share-option-group">
-                                <label className="share-option-label">
-                                    <Clock size={16} />
+                                <span className="share-option-label">
+                                    <Clock size={15} aria-hidden="true" />
                                     Link Expiration
-                                </label>
-                                <div className="share-expire-grid">
-                                    {EXPIRE_OPTIONS.map(opt => (
+                                </span>
+                                <div className="share-expire-grid" role="radiogroup" aria-label="Link expiration">
+                                    {EXPIRE_OPTIONS.map((opt) => (
                                         <button
                                             key={opt.value}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={expire === opt.value}
                                             className={`expire-btn ${expire === opt.value ? 'active' : ''}`}
                                             onClick={() => setExpire(opt.value)}
                                         >
@@ -112,119 +157,133 @@ const ShareModal = ({ isOpen, onClose, note }) => {
 
                             <div className="share-info-box">
                                 <p style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center' }}>
-                                    <Lock size={14} color="var(--success-color, #22c55e)" />
+                                    <Lock size={14} color="var(--success)" aria-hidden="true" />
                                     <strong>End-to-end encrypted</strong>
                                 </p>
                                 <p>Only people with the link can read your note</p>
                             </div>
 
                             <div className="share-option-group">
-                                <label className="share-option-label">
-                                    <Lock size={16} />
+                                <label htmlFor={passwordId} className="share-option-label">
+                                    <Lock size={15} aria-hidden="true" />
                                     Password Protection (optional)
                                 </label>
                                 <div style={{ position: 'relative' }}>
                                     <input
+                                        id={passwordId}
                                         type={showPassword ? 'text' : 'password'}
+                                        className={`custom-field${password ? ' has-action' : ''}`}
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
+                                        autoComplete="new-password"
                                         placeholder="Leave empty for no password"
-                                        style={{
-                                            width: '100%',
-                                            padding: '10px 40px 10px 12px',
-                                            background: 'var(--bg-card)',
-                                            border: '1px solid var(--border-subtle)',
-                                            borderRadius: '6px',
-                                            color: 'var(--text-primary)',
-                                            fontSize: '0.85rem',
-                                            outline: 'none',
-                                            boxSizing: 'border-box',
-                                        }}
                                     />
                                     {password && (
                                         <button
                                             type="button"
                                             className="icon-btn"
-                                            onClick={() => setShowPassword(!showPassword)}
-                                            style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)' }}
+                                            onClick={() => setShowPassword((prev) => !prev)}
+                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                            style={{
+                                                position: 'absolute',
+                                                right: '6px',
+                                                top: '50%',
+                                                transform: 'translateY(-50%)',
+                                                minWidth: '28px',
+                                                minHeight: '28px',
+                                                padding: '4px',
+                                            }}
                                         >
-                                            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                            {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                                         </button>
                                     )}
                                 </div>
                                 {password && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '6px' }}>
-                                        <ShieldCheck size={13} />
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                                        <ShieldCheck size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
                                         <span>Viewers will need this password to read the note</span>
                                     </div>
                                 )}
                             </div>
 
                             <button
+                                type="button"
                                 className="btn-primary share-generate-btn"
                                 onClick={handleShare}
                             >
-                                <Share2 size={18} />
+                                <Share2 size={17} aria-hidden="true" />
                                 Generate Share Link
                             </button>
                         </div>
                     )}
 
                     {step === 'generating' && (
-                        <div className="share-loading">
-                            <Loader2 size={32} className="spinner-icon" />
+                        <div className="share-loading" aria-live="polite">
+                            <Loader2 size={30} className="spinner-icon" color="var(--primary-color)" aria-hidden="true" />
                             <p>Encrypting and uploading...</p>
                         </div>
                     )}
 
                     {step === 'error' && (
-                        <div className="share-error">
-                            <AlertCircle size={32} color="var(--error-color)" />
+                        <div className="share-error" role="alert">
+                            <AlertCircle size={30} color="var(--danger)" aria-hidden="true" />
                             <p>{error}</p>
-                            <button className="btn-secondary" onClick={() => setStep('options')}>
+                            <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => setStep('options')}
+                            >
                                 Try Again
                             </button>
                         </div>
                     )}
 
                     {step === 'success' && (
-                        <div className="share-success">
-                            <div className="share-success-header">
-                                <Check size={24} color="var(--success-color, #22c55e)" />
-                                <span>Link Created!</span>
+                        <div className="share-success" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                            <div
+                                className="share-success-header"
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600 }}
+                            >
+                                <Check size={20} color="var(--success)" aria-hidden="true" />
+                                <span>Link Created</span>
                             </div>
 
                             <div className="share-url-container">
-                                <Link2 size={16} color="var(--text-muted)" />
+                                <Link2 size={16} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink: 0 }} />
                                 <input
                                     type="text"
                                     value={shareUrl}
                                     readOnly
                                     className="share-url-input"
+                                    aria-label="Shareable link URL"
                                     onClick={(e) => e.target.select()}
                                 />
                             </div>
 
                             <button
-                                className={`btn-primary share-copy-btn ${copied ? 'copied' : ''}`}
+                                type="button"
+                                className={`btn-primary share-copy-btn${copied ? ' copied' : ''}`}
                                 onClick={copyToClipboard}
                             >
                                 {copied ? (
                                     <>
-                                        <Check size={18} />
-                                        Copied to Clipboard!
+                                        <Check size={17} aria-hidden="true" />
+                                        Copied to Clipboard
                                     </>
                                 ) : (
                                     <>
-                                        <Copy size={18} />
+                                        <Copy size={17} aria-hidden="true" />
                                         Copy Link
                                     </>
                                 )}
                             </button>
 
-                            <div className="share-expire-notice">
-                                <Clock size={14} />
-                                <span>Expires in {EXPIRE_OPTIONS.find(o => o.value === expire)?.label.toLowerCase()}</span>
+                            <div
+                                className="share-expire-notice"
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '0.8rem' }}
+                            >
+                                <Clock size={14} aria-hidden="true" />
+                                <span>Expires in {selectedExpireLabel}</span>
                             </div>
                         </div>
                     )}
@@ -232,6 +291,11 @@ const ShareModal = ({ isOpen, onClose, note }) => {
             </div>
         </>
     );
+};
+
+const ShareModal = ({ isOpen, onClose, note }) => {
+    if (!isOpen) return null;
+    return <ShareModalContent key={note?.id || 'share'} onClose={onClose} note={note} />;
 };
 
 export default ShareModal;

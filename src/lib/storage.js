@@ -1,39 +1,90 @@
 import { openDB } from 'idb';
 
-const DB_NAME = 'zenmark-db';
+export const DB_NAME = 'zenmark-db';
+export const DB_VERSION = 5;
 const STORE_NAME = 'notes';
+export const IMAGES_STORE = 'images';
 
-export const initDB = async () => {
-    const db = await openDB(DB_NAME, 4, {
-        upgrade(db, oldVersion, _newVersion, transaction) {
-            if (!db.objectStoreNames.contains(STORE_NAME)) {
-                const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-                store.createIndex('updatedAt', 'updatedAt');
-                store.createIndex('tags', 'tags', { multiEntry: true });
-            } else {
-                const store = transaction.objectStore(STORE_NAME);
-                if (!store.indexNames.contains('tags')) {
-                    store.createIndex('tags', 'tags', { multiEntry: true });
-                }
-            }
-            if (!db.objectStoreNames.contains('folders')) {
-                db.createObjectStore('folders', { keyPath: 'id' });
-            }
-            if (!db.objectStoreNames.contains('history')) {
-                const historyStore = db.createObjectStore('history', { keyPath: 'id' });
-                historyStore.createIndex('noteId', 'noteId');
-            }
-        },
-    });
+let dbPromise = null;
+let persistRequested = false;
 
-    // Try to persist storage
-    if (navigator.storage && navigator.storage.persist) {
-        const isPersisted = await navigator.storage.persist();
-        console.log(`Persisted storage granted: ${isPersisted}`);
+const requestPersistentStorage = () => {
+    if (persistRequested) return;
+    persistRequested = true;
+
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+        return;
     }
 
-    return db;
+    Promise.resolve()
+        .then(async () => {
+            const alreadyPersisted = navigator.storage.persisted
+                ? await navigator.storage.persisted()
+                : false;
+            if (!alreadyPersisted) {
+                await navigator.storage.persist();
+            }
+        })
+        .catch(() => {
+            // Storage persistence is best-effort and may be denied in private mode
+        });
 };
+
+export const openZenMarkDB = async () => {
+    if (!dbPromise) {
+        dbPromise = openDB(DB_NAME, DB_VERSION, {
+            upgrade(db, oldVersion, newVersion, transaction) {
+                void oldVersion;
+                void newVersion;
+
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                    const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                    store.createIndex('updatedAt', 'updatedAt');
+                    store.createIndex('tags', 'tags', { multiEntry: true });
+                } else {
+                    const store = transaction.objectStore(STORE_NAME);
+                    if (!store.indexNames.contains('tags')) {
+                        store.createIndex('tags', 'tags', { multiEntry: true });
+                    }
+                }
+
+                if (!db.objectStoreNames.contains('folders')) {
+                    db.createObjectStore('folders', { keyPath: 'id' });
+                }
+
+                if (!db.objectStoreNames.contains('history')) {
+                    const historyStore = db.createObjectStore('history', { keyPath: 'id' });
+                    historyStore.createIndex('noteId', 'noteId');
+                }
+
+                if (!db.objectStoreNames.contains(IMAGES_STORE)) {
+                    db.createObjectStore(IMAGES_STORE, { keyPath: 'id' });
+                }
+            },
+            blocking() {
+                if (dbPromise) {
+                    dbPromise.then((db) => db.close()).catch(() => {});
+                    dbPromise = null;
+                }
+            },
+            terminated() {
+                dbPromise = null;
+            },
+        })
+            .then((db) => {
+                requestPersistentStorage();
+                return db;
+            })
+            .catch((err) => {
+                dbPromise = null;
+                throw err;
+            });
+    }
+
+    return dbPromise;
+};
+
+export const initDB = async () => openZenMarkDB();
 
 export const getAllNotes = async () => {
     const db = await initDB();
@@ -276,7 +327,7 @@ export const createNewNote = async (format = 'markdown', template = 'blank') => 
         id,
         title: defaultTitle,
         content: defaultContent,
-        format: format, // 'markdown' or 'text'
+        format: format,
         tags: [],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),

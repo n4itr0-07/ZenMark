@@ -1,24 +1,47 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-    <meta charset="utf-8">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+    <meta name="referrer" content="no-referrer" />
     <title>ZenMark</title>
     <script type="text/javascript">
+        (function () {
+            var pathSegmentsToKeep = 0;
+            var l = window.location;
+            var rawPath = l.pathname + l.search + l.hash;
 
-        var pathSegmentsToKeep = 0;
-        var l = window.location;
+            try {
+                if (
+                    rawPath &&
+                    rawPath.charAt(0) === '/' &&
+                    rawPath.charAt(1) !== '/' &&
+                    rawPath.indexOf('\\') === -1 &&
+                    !/[\x00-\x1f\x7f]/.test(rawPath)
+                ) {
+                    var parsed = new URL(rawPath, l.origin);
+                    if (
+                        parsed.origin === l.origin &&
+                        (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+                    ) {
+                        var safePath = parsed.pathname + parsed.search + parsed.hash;
+                        if (safePath.charAt(0) === '/' && safePath.charAt(1) !== '/') {
+                            sessionStorage.setItem('spa-redirect', JSON.stringify({
+                                path: safePath
+                            }));
+                        }
+                    }
+                }
+            } catch (e) {
+                // Ignore storage or URL parsing errors and still return to app root
+            }
 
-
-        sessionStorage.setItem('spa-redirect', JSON.stringify({
-            path: l.pathname + l.search + l.hash
-        }));
-
-
-        l.replace(
-            l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') +
-            l.pathname.split('/').slice(0, 1 + pathSegmentsToKeep).join('/') + '/?redirect=true'
-        );
+            var prefix = l.pathname.split('/').slice(0, 1 + pathSegmentsToKeep).join('/');
+            var rootPath = (prefix ? prefix : '') + '/?redirect=true';
+            l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + rootPath);
+        })();
     </script>
 </head>
 

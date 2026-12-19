@@ -8,12 +8,15 @@ import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
 import LockModal from './components/LockModal';
+import CommandPalette from './components/CommandPalette';
 import { initDB, getAllNotes, getNote, createNewNote, saveNote as dbSaveNote, deleteNote, getAllFolders, saveFolder, createNewFolder, deleteFolderRecursive } from './lib/storage';
-import { isShareRoute } from './lib/sharing';
+import { getAllImages, restoreImages, hydrateImagesForExport } from './lib/images';
+import { parseRoute, buildNotePath, navigateTo, VALID_VIEW_MODES } from './lib/router';
 import { encryptContent, decryptContent } from './lib/crypto';
 import Modal from './components/Modal';
 
 function App() {
+  const [initialRoute] = useState(() => parseRoute());
   const [notes, setNotes] = useState([]);
   const [folders, setFolders] = useState([]);
   const [activeNoteId, setActiveNoteId] = useState(null);
@@ -25,15 +28,23 @@ function App() {
   });
   const [isResizing, setIsResizing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [showAbout, setShowAbout] = useState(false);
+  const [showAbout, setShowAbout] = useState(() => initialRoute.page === 'about');
   const [saveStatus, setSaveStatus] = useState('saved');
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [viewMode, setViewMode] = useState(() => (
+    initialRoute.viewMode || (window.innerWidth < 768 ? 'edit' : 'split')
+  ));
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem('zenmark-theme');
     return saved === 'light' || saved === 'dark' ? saved : 'dark';
   });
   const saveTimeoutRef = useRef(null);
   const editorRef = useRef(null);
+  const notesRef = useRef(notes);
+
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState(null);
@@ -41,17 +52,15 @@ function App() {
   const [isDeleteFolderModalOpen, setIsDeleteFolderModalOpen] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState(null);
 
-  const [viewingSharedNote, setViewingSharedNote] = useState(isShareRoute());
+  const [viewingSharedNote, setViewingSharedNote] = useState(() => initialRoute.page === 'share');
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
-  // Tags Filter State
   const [selectedTag, setSelectedTag] = useState(null);
 
-  // Lock Modal State
   const [isLockModalOpen, setIsLockModalOpen] = useState(false);
   const [lockMode, setLockMode] = useState('lock');
-  // Unlocked notes in memory (maps noteId to password)
   const [unlockedNotes, setUnlockedNotes] = useState({});
 
   const saveNote = useCallback(async (noteToSave) => {
@@ -155,13 +164,12 @@ function App() {
     document.addEventListener('mouseup', handleMouseUp);
   }, []);
 
-  // Apply theme to document
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('zenmark-theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'light' ? '#ffffff' : '#0d1017');
+      metaTheme.setAttribute('content', theme === 'light' ? '#f7f7f5' : '#0b0b0c');
     }
   }, [theme]);
 
@@ -169,14 +177,15 @@ function App() {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  // Load notes and folders on mount
+  // Load notes and folders on mount and resolve initial URL route
   useEffect(() => {
+    let cancelled = false;
     const loadData = async () => {
       try {
         await initDB();
         const savedNotes = await getAllNotes();
         const savedFolders = await getAllFolders();
-        
+
         // Auto-purge trash notes older than 30 days
         const now = new Date();
         const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
@@ -193,21 +202,130 @@ function App() {
         }
 
         notesToKeep.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+        if (cancelled) return;
+
         setNotes(notesToKeep);
+        notesRef.current = notesToKeep;
         setFolders(savedFolders);
-        
-        const firstActive = notesToKeep.find(n => !n.deletedAt);
-        if (firstActive) {
-          setActiveNoteId(firstActive.id);
+
+        const route = parseRoute();
+        if (route.page === 'share') {
+          setViewingSharedNote(true);
+          setShowAbout(false);
+          setActiveNoteId(null);
+        } else if (route.page === 'about') {
+          setViewingSharedNote(false);
+          setShowAbout(true);
+          setActiveNoteId(null);
+        } else if (route.page === 'note') {
+          const matchedNote = notesToKeep.find(n => n.id === route.noteId && !n.deletedAt);
+          setViewingSharedNote(false);
+          setShowAbout(false);
+          if (matchedNote) {
+            setActiveNoteId(matchedNote.id);
+            if (route.viewMode) {
+              setViewMode(route.viewMode);
+            }
+          } else {
+            setActiveNoteId(null);
+            showToast('Note not found.', 'error');
+            navigateTo('/', { replace: true });
+          }
+        } else {
+          // '/' home route -> show WelcomeScreen cleanly
+          setViewingSharedNote(false);
+          setShowAbout(false);
+          setActiveNoteId(null);
         }
       } catch (err) {
         console.error("Failed to load notes & folders", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
     loadData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast]);
+
+  // Handle browser Back / Forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      const route = parseRoute();
+      if (route.page === 'share') {
+        setViewingSharedNote(true);
+        setShowAbout(false);
+        setActiveNoteId(null);
+        return;
+      }
+
+      setViewingSharedNote(false);
+
+      if (route.page === 'about') {
+        setShowAbout(true);
+        if (isMobile) setSidebarOpen(false);
+        return;
+      }
+
+      setShowAbout(false);
+
+      if (route.page === 'note') {
+        if (loading) return;
+        const target = notesRef.current.find(n => n.id === route.noteId && !n.deletedAt);
+        if (target) {
+          setActiveNoteId(target.id);
+          setViewMode(route.viewMode || (isMobile ? 'edit' : 'split'));
+          if (isMobile) setSidebarOpen(false);
+        } else {
+          setActiveNoteId(null);
+          showToast('Note not found.', 'error');
+          navigateTo('/', { replace: true });
+        }
+        return;
+      }
+
+      setActiveNoteId(null);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isMobile, loading, showToast]);
+
+  const handleSelectNote = useCallback((id) => {
+    setActiveNoteId(id);
+    setShowAbout(false);
+    setViewingSharedNote(false);
+    if (isMobile) setSidebarOpen(false);
+    navigateTo(buildNotePath(id, viewMode));
+  }, [isMobile, viewMode]);
+
+  const handleViewModeChange = useCallback((nextMode) => {
+    if (!VALID_VIEW_MODES.includes(nextMode)) return;
+    setViewMode(nextMode);
+    if (activeNoteId && !showAbout && !viewingSharedNote) {
+      navigateTo(buildNotePath(activeNoteId, nextMode), { replace: true });
+    }
+  }, [activeNoteId, showAbout, viewingSharedNote]);
+
+  const handleShowAbout = useCallback(() => {
+    setShowAbout(true);
+    setViewingSharedNote(false);
+    if (isMobile) setSidebarOpen(false);
+    navigateTo('/about');
+  }, [isMobile]);
+
+  const handleCloseAbout = useCallback(() => {
+    setShowAbout(false);
+    if (activeNoteId && notesRef.current.some(n => n.id === activeNoteId && !n.deletedAt)) {
+      navigateTo(buildNotePath(activeNoteId, viewMode));
+    } else {
+      setActiveNoteId(null);
+      navigateTo('/');
+    }
+  }, [activeNoteId, viewMode]);
 
   const handleCreateNote = useCallback(async (template = 'blank', folderId = null, customTitle = null) => {
     try {
@@ -220,10 +338,14 @@ function App() {
         };
         await saveNote(newNote);
       }
+      const targetMode = isMobile ? 'edit' : 'split';
       setNotes(prev => [newNote, ...prev]);
+      setViewMode(targetMode);
       setActiveNoteId(newNote.id);
       setShowAbout(false);
+      setViewingSharedNote(false);
       if (isMobile) setSidebarOpen(false);
+      navigateTo(buildNotePath(newNote.id, targetMode));
       return newNote;
     } catch (err) {
       console.error("Failed to create note:", err);
@@ -329,11 +451,15 @@ function App() {
         e.preventDefault();
         setIsShortcutsOpen(prev => !prev);
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && !viewingSharedNote) {
+        e.preventDefault();
+        setIsPaletteOpen(prev => !prev);
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleForceSave, handleCreateNote, toggleTheme]);
+  }, [handleForceSave, handleCreateNote, toggleTheme, viewingSharedNote]);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -359,7 +485,13 @@ function App() {
           setNotes(newNotes);
           if (activeNoteId === noteToDelete) {
             const firstActive = newNotes.find(n => !n.deletedAt);
-            setActiveNoteId(firstActive ? firstActive.id : null);
+            if (firstActive) {
+              setActiveNoteId(firstActive.id);
+              navigateTo(buildNotePath(firstActive.id, viewMode), { replace: true });
+            } else {
+              setActiveNoteId(null);
+              navigateTo('/', { replace: true });
+            }
           }
         } else {
           const trashedNote = { ...note, deletedAt: new Date().toISOString(), pinned: false };
@@ -368,7 +500,13 @@ function App() {
           setNotes(newNotes);
           if (activeNoteId === noteToDelete) {
             const firstActive = newNotes.find(n => !n.deletedAt);
-            setActiveNoteId(firstActive ? firstActive.id : null);
+            if (firstActive) {
+              setActiveNoteId(firstActive.id);
+              navigateTo(buildNotePath(firstActive.id, viewMode), { replace: true });
+            } else {
+              setActiveNoteId(null);
+              navigateTo('/', { replace: true });
+            }
           }
         }
       }
@@ -385,8 +523,11 @@ function App() {
       await saveNote(restored);
       setNotes(prev => prev.map(n => n.id === noteId ? restored : n));
       setActiveNoteId(noteId);
+      setShowAbout(false);
+      setViewingSharedNote(false);
+      navigateTo(buildNotePath(noteId, viewMode));
     }
-  }, [notes, saveNote]);
+  }, [notes, saveNote, viewMode]);
 
   // Folder Handlers
   const handleCreateFolder = useCallback(async (name = 'New Folder', parentId = null) => {
@@ -422,18 +563,28 @@ function App() {
       try {
         const deletedIds = await deleteFolderRecursive(folderToDelete);
         const deletedSet = new Set(deletedIds);
-        
+
         // Remove deleted folders from state
         setFolders(prev => prev.filter(f => !deletedSet.has(f.id)));
-        
-        // Remove notes belonging to deleted folders
-        setNotes(prev => {
-          const remainingNotes = prev.filter(n => !n.folderId || !deletedSet.has(n.folderId));
-          if (activeNoteId && prev.find(n => n.id === activeNoteId && n.folderId && deletedSet.has(n.folderId))) {
-            setActiveNoteId(remainingNotes.length > 0 ? remainingNotes[0].id : null);
+
+        // Remove notes belonging to deleted folders using latest ref snapshot
+        const currentNotes = notesRef.current;
+        const activeWasDeleted = Boolean(
+          activeNoteId && currentNotes.some(n => n.id === activeNoteId && n.folderId && deletedSet.has(n.folderId))
+        );
+        const remainingNotes = currentNotes.filter(n => !n.folderId || !deletedSet.has(n.folderId));
+        setNotes(remainingNotes);
+
+        if (activeWasDeleted) {
+          const firstActive = remainingNotes.find(n => !n.deletedAt);
+          if (firstActive) {
+            setActiveNoteId(firstActive.id);
+            navigateTo(buildNotePath(firstActive.id, viewMode), { replace: true });
+          } else {
+            setActiveNoteId(null);
+            navigateTo('/', { replace: true });
           }
-          return remainingNotes;
-        });
+        }
       } catch (err) {
         console.error("Failed to delete folder:", err);
       } finally {
@@ -526,19 +677,25 @@ function App() {
     URL.revokeObjectURL(url);
   }, [notes, folders]);
 
-  const handleDownload = (note, format) => {
-    const safeTitle = note.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'note';
+  const handleDownload = useCallback(async (note, format) => {
+    const safeTitle = (note.title || 'note').replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'note';
 
     if (format === 'md') {
-      const blob = new Blob([note.content], { type: 'text/markdown' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${safeTitle}.md`;
-      link.click();
-      URL.revokeObjectURL(url);
+      try {
+        const hydratedContent = await hydrateImagesForExport(note.content || '');
+        const blob = new Blob([hydratedContent], { type: 'text/markdown' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${safeTitle}.md`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        console.error('Failed to export Markdown note:', err);
+        showToast('Failed to export Markdown file.', 'error');
+      }
     } else if (format === 'txt') {
-      const blob = new Blob([note.content], { type: 'text/plain' });
+      const blob = new Blob([note.content || ''], { type: 'text/plain' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -546,7 +703,7 @@ function App() {
       link.click();
       URL.revokeObjectURL(url);
     }
-  };
+  }, [showToast]);
 
   // Import .md, .txt, or JSON Backup file
   const handleImportFile = useCallback(async (event) => {
@@ -572,10 +729,13 @@ function App() {
         const noteConflicts = importedNotes.filter(n => existingNoteIds.has(n.id));
         const folderConflicts = importedFolders.filter(f => existingFolderIds.has(f.id));
 
+        const importedImages = Array.isArray(data.images) ? data.images : [];
+
         setImportSummary({
           fileData: data,
           totalNotes: importedNotes.length,
           totalFolders: importedFolders.length,
+          totalImages: importedImages.length,
           noteConflictsCount: noteConflicts.length,
           folderConflictsCount: folderConflicts.length,
           newNotesCount: importedNotes.length - noteConflicts.length,
@@ -592,10 +752,14 @@ function App() {
           content,
           format: file.name.endsWith('.md') ? 'markdown' : 'text',
         };
+        const targetMode = isMobile ? 'edit' : 'split';
         await saveNote(importedNote);
         setNotes(prev => [importedNote, ...prev]);
+        setViewMode(targetMode);
         setActiveNoteId(importedNote.id);
         setShowAbout(false);
+        setViewingSharedNote(false);
+        navigateTo(buildNotePath(importedNote.id, targetMode));
         showToast('Note imported successfully.', 'success');
       }
     } catch (err) {
@@ -604,7 +768,7 @@ function App() {
     }
     // Reset input
     event.target.value = '';
-  }, [notes, folders, saveNote, showToast]);
+  }, [notes, folders, isMobile, saveNote, showToast]);
 
   const executeImport = useCallback(async (strategy) => {
     if (!importSummary) return;
@@ -687,43 +851,61 @@ function App() {
         }
       }
 
+      // 3. Restore embedded image assets (if present in backup)
+      if (Array.isArray(fileData.images) && fileData.images.length > 0) {
+        await restoreImages(fileData.images);
+      }
+
       setFolders(updatedFoldersList);
       setNotes(updatedNotesList);
       setImportSummary(null);
-      
+
       if (importedNotes.length > 0) {
-        const firstImported = strategy === 'duplicate' 
+        const firstImported = strategy === 'duplicate'
           ? updatedNotesList[updatedNotesList.length - 1]
           : updatedNotesList.find(n => n.id === importedNotes[0].id);
         if (firstImported) {
           setActiveNoteId(firstImported.id);
+          setShowAbout(false);
+          setViewingSharedNote(false);
+          navigateTo(buildNotePath(firstImported.id, viewMode));
         }
       }
-      
+
       showToast('Backup imported successfully.', 'success');
     } catch (err) {
       console.error("Execute import failed:", err);
       showToast('Failed to import backup data.', 'error');
     }
-  }, [importSummary, notes, folders, saveNote, showToast]);
+  }, [importSummary, notes, folders, viewMode, saveNote, showToast]);
 
-  // Export all notes as JSON backup
-  const handleExportAll = useCallback(() => {
-    const exportData = {
-      version: '1.0',
-      exportedAt: new Date().toISOString(),
-      notes: notes.map(({ id, title, content, format, pinned, tags, createdAt, updatedAt }) => ({
-        id, title, content, format, pinned, tags: tags || [], createdAt, updatedAt
-      }))
-    };
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `zenmark-backup-${new Date().toISOString().split('T')[0]}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }, [notes]);
+  // Export all notes, folders, and image assets as JSON backup
+  const handleExportAll = useCallback(async () => {
+    try {
+      const images = await getAllImages();
+      const exportData = {
+        version: '2.0',
+        exportedAt: new Date().toISOString(),
+        folders: folders.map(({ id, name, parentId, createdAt, updatedAt }) => ({
+          id, name, parentId, createdAt, updatedAt
+        })),
+        notes: notes.map(({ id, title, content, format, pinned, tags, folderId, createdAt, updatedAt }) => ({
+          id, title, content, format, pinned, tags: tags || [], folderId: folderId || null, createdAt, updatedAt
+        })),
+        images,
+      };
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `zenmark-backup-${new Date().toISOString().split('T')[0]}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export backup:', err);
+      showToast('Failed to export backup.', 'error');
+    }
+  }, [notes, folders, showToast]);
 
   // Duplicate note
   const handleDuplicateNote = useCallback(async (note) => {
@@ -738,10 +920,13 @@ function App() {
       await saveNote(newNote);
       setNotes(prev => [newNote, ...prev]);
       setActiveNoteId(newNote.id);
+      setShowAbout(false);
+      setViewingSharedNote(false);
+      navigateTo(buildNotePath(newNote.id, viewMode));
     } catch (err) {
       console.error('Failed to duplicate note:', err);
     }
-  }, [saveNote]);
+  }, [saveNote, viewMode]);
 
   // Print note
   const handlePrint = useCallback(() => {
@@ -900,21 +1085,27 @@ function App() {
         title: noteData.title || 'Shared Note',
         content: noteData.content || '',
       };
+      const targetMode = isMobile ? 'edit' : 'split';
       await saveNote(savedNote);
       setNotes(prev => [savedNote, ...prev]);
+      setViewMode(targetMode);
       setActiveNoteId(savedNote.id);
+      setShowAbout(false);
       setViewingSharedNote(false);
-      // Update URL to remove share path
-      window.history.pushState({}, '', '/');
+      navigateTo(buildNotePath(savedNote.id, targetMode));
+      showToast('Shared note saved to your workspace.', 'success');
     } catch (err) {
       console.error('Failed to save shared note:', err);
+      showToast('Failed to save shared note.', 'error');
     }
-  }, [saveNote]);
+  }, [saveNote, isMobile, showToast]);
 
   // Handle returning home from shared view
   const handleGoHome = useCallback(() => {
     setViewingSharedNote(false);
-    window.history.pushState({}, '', '/');
+    setShowAbout(false);
+    setActiveNoteId(null);
+    navigateTo('/');
   }, []);
 
   // If viewing a shared note, render the viewer
@@ -924,6 +1115,7 @@ function App() {
         onSaveToNotes={handleSaveSharedNote}
         onGoHome={handleGoHome}
         theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -958,15 +1150,11 @@ function App() {
             notes={notes}
             folders={folders}
             activeNoteId={activeNoteId}
-            onSelectNote={(id) => {
-              setActiveNoteId(id);
-              if (isMobile) setSidebarOpen(false);
-              setShowAbout(false);
-            }}
+            onSelectNote={handleSelectNote}
             onCreateNote={handleCreateNote}
             onDeleteNote={handleDeleteNote}
             onTogglePin={handleTogglePin}
-            onShowAbout={() => { setShowAbout(true); if (isMobile) setSidebarOpen(false); }}
+            onShowAbout={handleShowAbout}
             theme={theme}
             onToggleTheme={toggleTheme}
             onImportFile={handleImportFile}
@@ -983,6 +1171,7 @@ function App() {
             onExportFolder={handleExportFolder}
             onRestoreNote={handleRestoreNote}
             onUpdateNote={handleUpdateNote}
+            onOpenCommandPalette={() => setIsPaletteOpen(true)}
           />
           {!isMobile && (
             <div
@@ -1000,10 +1189,10 @@ function App() {
                 transition: 'background 0.2s',
               }}
               onMouseEnter={(e) => {
-                if (!isResizing) e.target.style.background = 'rgba(59, 130, 246, 0.3)';
+                if (!isResizing) e.currentTarget.style.background = 'var(--border-active)';
               }}
               onMouseLeave={(e) => {
-                if (!isResizing) e.target.style.background = 'transparent';
+                if (!isResizing) e.currentTarget.style.background = 'transparent';
               }}
             />
           )}
@@ -1012,7 +1201,7 @@ function App() {
 
       {/* Show About Page, Welcome Screen, or Editor */}
       {showAbout ? (
-        <AboutPage onBack={() => setShowAbout(false)} />
+        <AboutPage onBack={handleCloseAbout} />
       ) : !activeNote ? (
         <WelcomeScreen
           onCreateNote={handleCreateNote}
@@ -1028,7 +1217,7 @@ function App() {
           }}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onShowAbout={() => setShowAbout(true)}
+          onShowAbout={handleShowAbout}
         />
       ) : (
         <Editor
@@ -1054,10 +1243,9 @@ function App() {
           onShare={() => setIsShareModalOpen(true)}
           onOpenShortcuts={() => setIsShortcutsOpen(true)}
           notes={notes}
-          onNavigateToNote={(noteId) => {
-            setActiveNoteId(noteId);
-            if (isMobile) setSidebarOpen(false);
-          }}
+          onNavigateToNote={handleSelectNote}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
           onLockNote={handleLockNote}
           isLocked={activeNote?.locked || false}
           isLockedAndNotUnlocked={activeNote?.locked && !unlockedNotes[activeNote.id]}
@@ -1088,6 +1276,21 @@ function App() {
         onClose={() => setIsShortcutsOpen(false)}
       />
 
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        notes={notes}
+        onSelectNote={handleSelectNote}
+        onCreateNote={handleCreateNote}
+        onToggleTheme={toggleTheme}
+        theme={theme}
+        onExportAll={handleExportAll}
+        onShowAbout={handleShowAbout}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        onLockNote={handleLockNote}
+        hasActiveNote={Boolean(activeNote)}
+      />
+
       {importSummary && (
         <Modal
           isOpen={!!importSummary}
@@ -1109,6 +1312,9 @@ function App() {
                 <li>Notes found: <strong>{importSummary.totalNotes}</strong> ({importSummary.newNotesCount} new, {importSummary.noteConflictsCount} conflicting)</li>
                 {importSummary.totalFolders > 0 && (
                   <li>Folders found: <strong>{importSummary.totalFolders}</strong> ({importSummary.newFoldersCount} new, {importSummary.folderConflictsCount} conflicting)</li>
+                )}
+                {importSummary.totalImages > 0 && (
+                  <li>Images found: <strong>{importSummary.totalImages}</strong></li>
                 )}
               </ul>
             </div>

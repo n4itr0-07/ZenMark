@@ -27,11 +27,12 @@ import {
     ArrowUpDown,
     Check,
     MoreHorizontal,
+    Command,
 } from 'lucide-react';
 
 const TAG_COLORS = [
-    '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b',
-    '#10b981', '#ef4444', '#06b6d4', '#f97316',
+    '#22c55e', '#8b5cf6', '#ec4899', '#f59e0b',
+    '#14b8a6', '#ef4444', '#06b6d4', '#f97316',
 ];
 
 const SORT_OPTIONS = [
@@ -518,6 +519,7 @@ const Sidebar = ({
     onExportFolder,
     onRestoreNote,
     onUpdateNote,
+    onOpenCommandPalette,
 }) => {
     const [search, setSearch] = useState('');
     const [sortBy, setSortBy] = useState(() => localStorage.getItem('zenmark-sort-by') || 'updated');
@@ -769,7 +771,6 @@ const Sidebar = ({
 
     return (
         <aside className="sidebar-inner">
-            {/* Header */}
             <div className="sidebar-header">
                 <div className="sidebar-brand">
                     <h2 className="sidebar-heading">ZenMark</h2>
@@ -838,7 +839,6 @@ const Sidebar = ({
                 </div>
             </div>
 
-            {/* Search & Sort */}
             <div className="sidebar-controls">
                 <div className="sidebar-search-box">
                     <Search size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
@@ -849,16 +849,28 @@ const Sidebar = ({
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                     />
-                    {search && (
+                    {search ? (
                         <button
                             className="icon-btn"
                             onClick={() => setSearch('')}
                             style={{ padding: '2px', minWidth: '20px', minHeight: '20px' }}
                             title="Clear search"
+                            aria-label="Clear search"
                         >
                             <X size={13} />
                         </button>
-                    )}
+                    ) : onOpenCommandPalette ? (
+                        <button
+                            type="button"
+                            className="sidebar-cmd-trigger"
+                            onClick={onOpenCommandPalette}
+                            title="Command Palette (Ctrl+P)"
+                            aria-label="Open Command Palette"
+                        >
+                            <Command size={10} />
+                            <span>P</span>
+                        </button>
+                    ) : null}
                 </div>
 
                 <div className="sort-controls" ref={sortDropdownRef}>
@@ -911,7 +923,6 @@ const Sidebar = ({
                 </div>
             </div>
 
-            {/* Tag filter chips */}
             {allTags.length > 0 && (
                 <div className="tag-filter-bar">
                     <button
@@ -937,7 +948,6 @@ const Sidebar = ({
                 </div>
             )}
 
-            {/* Files / Tasks Switcher */}
             <div className="sidebar-tabs">
                 <button
                     className={`sidebar-tab ${activeSidebarView === 'files' ? 'active' : ''}`}
@@ -956,7 +966,6 @@ const Sidebar = ({
                 </button>
             </div>
 
-            {/* Main List */}
             {activeSidebarView === 'tasks' ? (
                 <div className="tasks-view">
                     {noteTasks.length === 0 ? (
@@ -1170,7 +1179,6 @@ const Sidebar = ({
                 </div>
             )}
 
-            {/* Footer */}
             <div className="sidebar-footer">
                 <input
                     type="file"

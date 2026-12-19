@@ -12,8 +12,8 @@ export default defineConfig({
         name: 'ZenMark - Markdown Notes',
         short_name: 'ZenMark',
         description: 'A professional, offline-capable markdown note-taking application',
-        theme_color: '#0f1115',
-        background_color: '#0f1115',
+        theme_color: '#0b0b0c',
+        background_color: '#0b0b0c',
         display: 'standalone',
         start_url: '/',
         scope: '/',
@@ -46,7 +46,7 @@ export default defineConfig({
               cacheName: 'google-fonts-cache',
               expiration: {
                 maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365 // 1 year
+                maxAgeSeconds: 60 * 60 * 24 * 365
               },
               cacheableResponse: {
                 statuses: [0, 200]
