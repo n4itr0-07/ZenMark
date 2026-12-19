@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import BrandMark from './BrandMark';
 import {
     Plus,
     Trash2,
@@ -773,6 +774,7 @@ const Sidebar = ({
         <aside className="sidebar-inner">
             <div className="sidebar-header">
                 <div className="sidebar-brand">
+                    <BrandMark size={16} />
                     <h2 className="sidebar-heading">ZenMark</h2>
                     <span className="sidebar-count">{activeNotes.length}</span>
                 </div>

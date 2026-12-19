@@ -311,7 +311,7 @@ button:focus-visible,
     top: 0;
     left: 0;
     height: 100%;
-    width: min(88vw, 320px);
+    width: min(90vw, 320px);
     min-width: 0;
     max-width: 320px;
     transform: translateX(-100%);

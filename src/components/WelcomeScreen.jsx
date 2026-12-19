@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import BrandMark from './BrandMark';
 import {
     FileCode2,
     HardDrive,
@@ -60,6 +61,7 @@ const WelcomeScreen = ({
     onShowAbout,
 }) => {
     const fileInputRef = useRef(null);
+    const showStandaloneChrome = !sidebarVisible || isMobile;
 
     return (
         <div className="welcome-container">
@@ -72,9 +74,14 @@ const WelcomeScreen = ({
                     >
                         {isMobile ? <Menu size={18} /> : (sidebarVisible ? <PanelLeftClose size={18} /> : <PanelLeft size={18} />)}
                     </button>
-                    {(!sidebarVisible || isMobile) && <span>ZenMark</span>}
+                    {showStandaloneChrome && (
+                        <>
+                            <BrandMark size={17} />
+                            <span>ZenMark</span>
+                        </>
+                    )}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                {showStandaloneChrome && onToggleTheme && (
                     <button
                         className="icon-btn"
                         onClick={onToggleTheme}
@@ -82,21 +89,15 @@ const WelcomeScreen = ({
                     >
                         {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
                     </button>
-                    {onShowAbout && (
-                        <button
-                            className="icon-btn"
-                            onClick={onShowAbout}
-                            title="About ZenMark"
-                        >
-                            <Info size={17} />
-                        </button>
-                    )}
-                </div>
+                )}
             </div>
 
             <div className="welcome-content-wrapper">
                 <div className="welcome-hero">
-                    <h1 className="welcome-title">ZenMark</h1>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
+                        <BrandMark size={40} tile />
+                        <h1 className="welcome-title" style={{ marginBottom: 0 }}>ZenMark</h1>
+                    </div>
                     <p className="welcome-subtitle">
                         Offline-first Markdown workspace stored locally in your browser. No accounts, no tracking, zero cloud lock-in.
                     </p>
@@ -164,7 +165,7 @@ const WelcomeScreen = ({
                     <div className="welcome-footer-links">
                         <span>New note: <kbd className="kbd">Alt+N</kbd></span>
                         <span>Theme: <kbd className="kbd">Alt+T</kbd></span>
-                        {onShowAbout && (
+                        {showStandaloneChrome && onShowAbout && (
                             <button className="welcome-text-btn" onClick={onShowAbout}>
                                 <Info size={13} />
                                 About

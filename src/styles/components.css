@@ -27,6 +27,10 @@
   overflow: hidden;
 }
 
+.sidebar-brand svg {
+  flex-shrink: 0;
+}
+
 .sidebar-heading {
   font-size: 0.96rem;
   font-weight: 700;
@@ -1874,6 +1878,14 @@ input[type="checkbox"]:checked::after {
   .sidebar-header {
     padding: 8px;
     gap: 4px;
+  }
+
+  .sidebar-brand {
+    gap: 4px;
+  }
+
+  .sidebar-heading {
+    font-size: 0.9rem;
   }
 
   .sidebar-new-btn {

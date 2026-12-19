@@ -19,8 +19,8 @@ import {
     X,
     MoreHorizontal,
     RefreshCw,
-    FileCode2,
 } from 'lucide-react';
+import BrandMark from './BrandMark';
 import { fetchSharedNote, getShareParams, decryptSharedPassword } from '../lib/sharing';
 import { isValidPasteId, isValidShareKey } from '../lib/router';
 import MarkdownRenderer, { extractHeadings } from './MarkdownRenderer';
@@ -532,9 +532,7 @@ const SharedNoteViewer = ({
             <div className="sv-topbar-inner">
                 <div className="sv-topbar-left">
                     <button type="button" className="sv-brand" onClick={handleGoHome} aria-label="Go to ZenMark home">
-                        <span className="sv-brand-mark" aria-hidden="true">
-                            <FileCode2 size={15} />
-                        </span>
+                        <BrandMark size={24} tile />
                         <span className="sv-brand-name">ZenMark</span>
                     </button>
                     <span className="sv-shared-pill">Shared Note</span>
@@ -699,9 +697,7 @@ const SharedNoteViewer = ({
                 <div className="sv-topbar-inner">
                     <div className="sv-topbar-left">
                         <button type="button" className="sv-brand" onClick={handleGoHome} aria-label="Go to ZenMark home">
-                            <span className="sv-brand-mark" aria-hidden="true">
-                                <FileCode2 size={15} />
-                            </span>
+                            <BrandMark size={24} tile />
                             <span className="sv-brand-name">ZenMark</span>
                         </button>
                         <span className="sv-shared-pill">Shared Note</span>

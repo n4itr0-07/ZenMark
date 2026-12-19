@@ -1,10 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="zm-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#0EA5E9"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#zm-bg)"/>
-  <path d="M18 19H46L21 45H46" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" fill="none">
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14" fill="#0b0b0c" stroke="#27272a" stroke-width="1.5"/>
+  <path d="M14 14H36L29.5 23H14V14Z" fill="#f5f5f5"/>
+  <path d="M40 14H50L24 50H14L40 14Z" fill="#22c55e"/>
+  <path d="M34.5 41H50V50H28L34.5 41Z" fill="#f5f5f5"/>
 </svg>

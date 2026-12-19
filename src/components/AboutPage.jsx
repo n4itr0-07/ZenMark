@@ -1,4 +1,5 @@
 import React from 'react';
+import BrandMark from './BrandMark';
 import {
     ArrowLeft,
     Github,
@@ -100,17 +101,20 @@ const AboutPage = ({ onBack }) => {
                 }}
             >
                 <div style={{ marginBottom: '36px' }}>
-                    <h2
-                        style={{
-                            fontSize: 'clamp(1.75rem, 3vw, 2.25rem)',
-                            color: 'var(--text-primary)',
-                            marginBottom: '10px',
-                            fontWeight: 700,
-                            letterSpacing: '-0.02em',
-                        }}
-                    >
-                        ZenMark
-                    </h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
+                        <BrandMark size={36} tile />
+                        <h2
+                            style={{
+                                fontSize: 'clamp(1.75rem, 3vw, 2.25rem)',
+                                color: 'var(--text-primary)',
+                                margin: 0,
+                                fontWeight: 700,
+                                letterSpacing: '-0.02em',
+                            }}
+                        >
+                            ZenMark
+                        </h2>
+                    </div>
                     <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', marginBottom: '0' }}>
                         A local-first, offline-capable Markdown note-taking application.
                     </p>
