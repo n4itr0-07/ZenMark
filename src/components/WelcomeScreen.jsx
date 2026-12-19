@@ -159,7 +159,7 @@ const WelcomeScreen = ({
 
                 <div className="welcome-footer">
                     <div className="welcome-credit">
-                        Developed by <strong>Zahid Mujtaba Mir</strong>
+                        <strong>ZenMark</strong> · Local-first Markdown workspace
                     </div>
                     <div className="welcome-footer-links">
                         <span>New note: <kbd className="kbd">Alt+N</kbd></span>

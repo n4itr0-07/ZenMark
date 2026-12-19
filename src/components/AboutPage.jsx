@@ -111,11 +111,8 @@ const AboutPage = ({ onBack }) => {
                     >
                         ZenMark
                     </h2>
-                    <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                    <p style={{ fontSize: '1.05rem', color: 'var(--text-secondary)', marginBottom: '0' }}>
                         A local-first, offline-capable Markdown note-taking application.
-                    </p>
-                    <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                        Developed by <strong style={{ color: 'var(--text-primary)' }}>Zahid Mujtaba Mir</strong>
                     </p>
                 </div>
 
@@ -245,7 +242,7 @@ const AboutPage = ({ onBack }) => {
                     }}
                 >
                     <span>
-                        Developed by <strong style={{ color: 'var(--text-primary)' }}>Zahid Mujtaba Mir</strong>
+                        <strong style={{ color: 'var(--text-primary)' }}>ZenMark</strong> · Open-source Markdown notes
                     </span>
                     <span>MIT License © {new Date().getFullYear()}</span>
                 </div>

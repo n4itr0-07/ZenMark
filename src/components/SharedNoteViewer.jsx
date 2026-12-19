@@ -560,7 +560,7 @@ const SharedNoteViewer = ({
                 <span className="sv-footer-credit">
                     <strong>ZenMark</strong>
                     <span className="sv-footer-sep" aria-hidden="true">—</span>
-                    <span>Developed by Zahid Mujtaba Mir</span>
+                    <span>Local-first encrypted Markdown</span>
                 </span>
                 <button type="button" className="sv-footer-cta" onClick={handleGoHome}>
                     <ArrowLeft size={14} />
