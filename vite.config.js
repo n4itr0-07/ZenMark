@@ -60,4 +60,16 @@ export default defineConfig({
     })
   ],
   base: '/',
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('@codemirror') || id.includes('@lezer')) return 'codemirror';
+          if (id.includes('react-syntax-highlighter') || id.includes('prismjs') || id.includes('refractor')) return 'syntax-highlighter';
+          if (id.includes('katex') || id.includes('remark-math') || id.includes('rehype-katex')) return 'katex';
+        },
+      },
+    },
+  },
 })
