@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./.github/assets/logo.svg" alt="ZenMark Logo" width="72" height="72" />
+<img src="./.github/assets/zenmark-logo.svg" alt="ZenMark Logo" width="72" height="72" />
 
 # ZenMark
 
