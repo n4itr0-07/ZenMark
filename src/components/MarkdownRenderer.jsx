@@ -298,7 +298,43 @@ function extractNodeText(node) {
     return '';
 }
 
-function findTargetNote(notes, title) {
+function stripMarkdownForPreview(content, maxLength = 220) {
+    if (!content || typeof content !== 'string') return '';
+
+    let text = content
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/~~~[\s\S]*?~~~/g, ' ')
+        .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+        .replace(/^\|.*\|$/gm, ' ')
+        .replace(/^\s*\|?[\s:-]+\|[\s|:-]*$/gm, ' ')
+        .replace(/^\s*>\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gim, '')
+        .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+        .replace(/^\s*>\s?/gm, '')
+        .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, '')
+        .replace(/^\s*(?:---|\*\*\*|___)\s*$/gm, ' ')
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/\[\[([^\]]+)\]\]/g, '$1')
+        .replace(/==([^=\n]+)==/g, '$1')
+        .replace(/\[\^[^\]]+\]:?/g, '')
+        .replace(/[*_`~]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    if (text.length > maxLength) {
+        const sliced = text.slice(0, maxLength);
+        const lastSpace = sliced.lastIndexOf(' ');
+        text = `${(lastSpace > maxLength * 0.6 ? sliced.slice(0, lastSpace) : sliced).trim()}...`;
+    }
+
+    return text;
+}
+
+function findTargetNote(notes, title, onResolveNote) {
+    if (typeof onResolveNote === 'function') {
+        const resolved = onResolveNote(title);
+        if (resolved) return resolved;
+    }
     if (!Array.isArray(notes) || !title) return null;
     const lower = title.trim().toLowerCase();
     return (
@@ -308,7 +344,7 @@ function findTargetNote(notes, title) {
     );
 }
 
-function renderInlineText(text, notes, onNavigateToNote, keyPrefix) {
+function renderInlineText(text, notes, onNavigateToNote, keyPrefix, wikiPreviewHandlers, onResolveNote) {
     const parts = text.split(INLINE_TOKEN_RE);
     if (parts.length === 1) return text;
 
@@ -321,7 +357,7 @@ function renderInlineText(text, notes, onNavigateToNote, keyPrefix) {
             if (!linkTitle) return part;
 
             if (onNavigateToNote) {
-                const targetNote = findTargetNote(notes, linkTitle);
+                const targetNote = findTargetNote(notes, linkTitle, onResolveNote);
                 return (
                     <a
                         key={key}
@@ -329,11 +365,20 @@ function renderInlineText(text, notes, onNavigateToNote, keyPrefix) {
                         className={`wiki-link${targetNote ? '' : ' broken'}`}
                         onClick={(e) => {
                             e.preventDefault();
+                            wikiPreviewHandlers?.hideImmediately?.();
                             if (targetNote) {
                                 onNavigateToNote(targetNote.id);
                             }
                         }}
-                        title={targetNote ? `Open: ${targetNote.title}` : `Note not found: ${linkTitle}`}
+                        onMouseEnter={(e) => {
+                            if (targetNote) wikiPreviewHandlers?.show?.(targetNote, e.currentTarget);
+                        }}
+                        onMouseLeave={() => wikiPreviewHandlers?.scheduleHide?.()}
+                        onFocus={(e) => {
+                            if (targetNote) wikiPreviewHandlers?.show?.(targetNote, e.currentTarget);
+                        }}
+                        onBlur={() => wikiPreviewHandlers?.scheduleHide?.()}
+                        title={targetNote ? undefined : `Note not found: ${linkTitle}`}
                     >
                         {linkTitle}
                     </a>
@@ -352,7 +397,7 @@ function renderInlineText(text, notes, onNavigateToNote, keyPrefix) {
             if (inner.trim().length > 0 && inner === inner.trim()) {
                 return (
                     <mark key={key} className="md-highlight">
-                        {renderInlineText(inner, notes, onNavigateToNote, `${key}-hl`)}
+                        {renderInlineText(inner, notes, onNavigateToNote, `${key}-hl`, wikiPreviewHandlers, onResolveNote)}
                     </mark>
                 );
             }
@@ -362,10 +407,10 @@ function renderInlineText(text, notes, onNavigateToNote, keyPrefix) {
     });
 }
 
-function transformInlineChildren(children, notes, onNavigateToNote) {
+function transformInlineChildren(children, notes, onNavigateToNote, wikiPreviewHandlers, onResolveNote) {
     return React.Children.map(children, (child, index) => {
         if (typeof child !== 'string') return child;
-        return renderInlineText(child, notes, onNavigateToNote, `t-${index}`);
+        return renderInlineText(child, notes, onNavigateToNote, `t-${index}`, wikiPreviewHandlers, onResolveNote);
     });
 }
 
@@ -611,6 +656,7 @@ function MarkdownRenderer({
     theme = 'dark',
     notes = [],
     onNavigateToNote,
+    onResolveNote,
     onToggleCheckbox,
     interactiveCheckboxes = false,
     onImageClick,
@@ -618,6 +664,93 @@ function MarkdownRenderer({
 }) {
     const safeContent = typeof content === 'string' ? content : '';
     const activeTheme = theme === 'light' ? 'light' : 'dark';
+    const [wikiPreview, setWikiPreview] = useState(null);
+    const showTimerRef = useRef(null);
+    const hideTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            clearTimeout(showTimerRef.current);
+            clearTimeout(hideTimerRef.current);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!wikiPreview) return undefined;
+        const handleKey = (e) => {
+            if (e.key === 'Escape') setWikiPreview(null);
+        };
+        const handleScroll = () => setWikiPreview(null);
+        document.addEventListener('keydown', handleKey);
+        window.addEventListener('scroll', handleScroll, true);
+        return () => {
+            document.removeEventListener('keydown', handleKey);
+            window.removeEventListener('scroll', handleScroll, true);
+        };
+    }, [wikiPreview]);
+
+    const wikiPreviewHandlers = useMemo(() => {
+        const clearTimers = () => {
+            clearTimeout(showTimerRef.current);
+            clearTimeout(hideTimerRef.current);
+        };
+
+        const computePosition = (anchorEl) => {
+            const rect = anchorEl.getBoundingClientRect();
+            const cardWidth = 292;
+            const estimatedHeight = 160;
+            const margin = 12;
+
+            let left = rect.left;
+            if (left + cardWidth > window.innerWidth - margin) {
+                left = window.innerWidth - cardWidth - margin;
+            }
+            left = Math.max(margin, left);
+
+            let top = rect.bottom + 8;
+            if (top + estimatedHeight > window.innerHeight - margin && rect.top - estimatedHeight - 8 > margin) {
+                top = rect.top - estimatedHeight - 8;
+            }
+            top = Math.max(margin, Math.min(window.innerHeight - margin - 80, top));
+
+            return { top, left };
+        };
+
+        return {
+            show(targetNote, anchorEl) {
+                if (!targetNote || !anchorEl) return;
+                clearTimers();
+                showTimerRef.current = setTimeout(() => {
+                    const pos = computePosition(anchorEl);
+                    const tags = Array.isArray(targetNote.tags) ? targetNote.tags.slice(0, 4) : [];
+                    const snippet = targetNote.locked
+                        ? 'This note is encrypted. Click to open and unlock.'
+                        : stripMarkdownForPreview(targetNote.content || '');
+                    setWikiPreview({
+                        note: targetNote,
+                        tags,
+                        snippet,
+                        top: pos.top,
+                        left: pos.left,
+                    });
+                }, 180);
+            },
+            scheduleHide() {
+                clearTimeout(showTimerRef.current);
+                clearTimeout(hideTimerRef.current);
+                hideTimerRef.current = setTimeout(() => {
+                    setWikiPreview(null);
+                }, 160);
+            },
+            cancelHide() {
+                clearTimeout(hideTimerRef.current);
+            },
+            hideImmediately() {
+                clearTimers();
+                setWikiPreview(null);
+            },
+        };
+    }, []);
 
     const headings = useMemo(() => extractHeadings(safeContent), [safeContent]);
 
@@ -628,7 +761,7 @@ function MarkdownRenderer({
     }, [headings, onHeadingsChange]);
 
     const components = useMemo(() => {
-        const inline = (kids) => transformInlineChildren(kids, notes, onNavigateToNote);
+        const inline = (kids) => transformInlineChildren(kids, notes, onNavigateToNote, wikiPreviewHandlers, onResolveNote);
 
         const renderHeading = (Tag, { id, children, node }) => {
             const label = extractNodeText(node);
@@ -812,7 +945,7 @@ function MarkdownRenderer({
                 />
             ),
         };
-    }, [activeTheme, notes, onNavigateToNote, onToggleCheckbox, interactiveCheckboxes, onImageClick]);
+    }, [activeTheme, notes, onNavigateToNote, onResolveNote, wikiPreviewHandlers, onToggleCheckbox, interactiveCheckboxes, onImageClick]);
 
     return (
         <div className="markdown-body">
@@ -824,6 +957,43 @@ function MarkdownRenderer({
             >
                 {safeContent}
             </ReactMarkdown>
+
+            {wikiPreview && (
+                <div
+                    className="wiki-preview-card"
+                    role="tooltip"
+                    style={{ top: `${wikiPreview.top}px`, left: `${wikiPreview.left}px` }}
+                    onMouseEnter={() => wikiPreviewHandlers.cancelHide()}
+                    onMouseLeave={() => wikiPreviewHandlers.scheduleHide()}
+                >
+                    <div className="wiki-preview-header">
+                        <span className="wiki-preview-title">
+                            {(wikiPreview.note.title || 'Untitled Note').replace(/^🔒\s*/, '')}
+                        </span>
+                        {wikiPreview.note.locked && (
+                            <span className="wiki-preview-badge">Locked</span>
+                        )}
+                    </div>
+                    {wikiPreview.tags.length > 0 && (
+                        <div className="wiki-preview-tags">
+                            {wikiPreview.tags.map((tag) => (
+                                <span key={tag} className="wiki-preview-tag">#{tag}</span>
+                            ))}
+                        </div>
+                    )}
+                    <p className="wiki-preview-snippet">
+                        {wikiPreview.snippet || 'Empty note'}
+                    </p>
+                    <div className="wiki-preview-footer">
+                        <span>
+                            {wikiPreview.note.updatedAt
+                                ? `Updated ${new Date(wikiPreview.note.updatedAt).toLocaleDateString()}`
+                                : 'Click to open'}
+                        </span>
+                        <span>Open note</span>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
