@@ -14,13 +14,13 @@
 }
 
 [data-theme="light"] {
-    --md-highlight-bg: #fef08a;
-    --md-highlight-text: #18181b;
+    --md-highlight-bg: #f3e49c;
+    --md-highlight-text: #232320;
     --md-quote-bg: color-mix(in srgb, var(--primary-color) 6%, transparent);
-    --md-table-stripe: #f7f7f5;
-    --md-inline-code-bg: #f3f3f0;
-    --md-inline-code-border: rgba(24, 24, 27, 0.11);
-    --md-shadow-img: 0 4px 16px rgba(24, 24, 27, 0.1);
+    --md-table-stripe: #ece9e1;
+    --md-inline-code-bg: #e7e4dc;
+    --md-inline-code-border: rgba(35, 35, 32, 0.1);
+    --md-shadow-img: 0 4px 16px rgba(35, 35, 32, 0.09);
     --md-danger-bg: color-mix(in srgb, var(--danger) 7%, transparent);
     --md-danger-border: color-mix(in srgb, var(--danger) 32%, transparent);
     --md-success-bg: color-mix(in srgb, var(--success) 10%, transparent);
