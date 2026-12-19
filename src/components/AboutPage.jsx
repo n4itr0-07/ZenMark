@@ -11,7 +11,6 @@ import {
     Upload,
     Download,
     Copy,
-    Printer,
     Maximize2,
     Clock,
     Share2,
@@ -22,23 +21,26 @@ import {
 } from 'lucide-react';
 
 const FEATURES = [
-    { icon: FileCode2, title: 'Markdown, KaTeX & Mermaid', desc: 'GFM tables, task lists, math equations, and diagrams' },
+    { icon: FileCode2, title: 'Markdown, KaTeX & Mermaid', desc: 'CodeMirror editor with GFM tables, task lists, math, and diagrams' },
     { icon: Columns2, title: 'Edit, Split & Preview', desc: 'Scroll-synced split view with outline navigation' },
     { icon: HardDrive, title: 'IndexedDB Storage', desc: 'Offline local persistence with automatic history snapshots' },
     { icon: Lock, title: 'AES-256 Note Locking', desc: 'Encrypt sensitive notes locally with a password' },
     { icon: Share2, title: 'Encrypted Share Links', desc: 'Zero-knowledge sharing with optional expiry and password' },
-    { icon: FolderTree, title: 'Folders, Tags & Backlinks', desc: 'Nested folders, tag filters, and [[wiki-links]]' },
+    { icon: FolderTree, title: 'Folders, Tags & Graph', desc: 'Nested folders, tags, [[wiki-links]], Note Graph, and Task Board' },
     { icon: Sun, title: 'Light & Dark Themes', desc: 'Clean white and dark modes toggled with Alt+T' },
-    { icon: FileText, title: '6 Structured Templates', desc: 'Blank, Meeting, To-Do, Journal, Project, and Code' },
+    { icon: FileText, title: 'Templates & Daily Notes', desc: 'Daily Notes plus Blank, Meeting, To-Do, Journal, Project, and Code' },
     { icon: Pin, title: 'Pin & Sort Notes', desc: 'Pin priority notes and sort by date, title, or size' },
     { icon: Clock, title: 'Word Count & Reading Time', desc: 'Live word, character, line, and read-time metrics' },
     { icon: Copy, title: 'Duplicate & Print', desc: 'Clone notes in one click or print formatted output' },
     { icon: Maximize2, title: 'Focus Mode', desc: 'Hide sidebars for distraction-free writing' },
     { icon: Upload, title: 'Import Files', desc: 'Import .md, .txt, or full JSON workspace backups' },
-    { icon: Download, title: 'Export & Backup', desc: 'Export notes as .md/.txt or back up folders as JSON' },
+    { icon: Download, title: 'Export & Backup', desc: 'Export notes as .md, .txt, or HTML, and back up folders as JSON' },
 ];
 
 const SHORTCUTS = [
+    { keys: 'Ctrl + P', action: 'Command palette' },
+    { keys: 'Alt + D', action: 'Daily note' },
+    { keys: 'Ctrl + F', action: 'Find & replace' },
     { keys: 'Ctrl + S', action: 'Save note' },
     { keys: 'Alt + N', action: 'New note' },
     { keys: 'Alt + T', action: 'Toggle theme' },
@@ -65,18 +67,7 @@ const AboutPage = ({ onBack }) => {
                 overflow: 'auto',
             }}
         >
-            <div
-                style={{
-                    padding: '12px 20px',
-                    borderBottom: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    background: 'var(--bg-sidebar)',
-                    minHeight: 'var(--header-height)',
-                    flexShrink: 0,
-                }}
-            >
+            <div className="about-header">
                 <button
                     onClick={onBack}
                     className="icon-btn"
@@ -178,13 +169,7 @@ const AboutPage = ({ onBack }) => {
                     <h3 style={{ color: 'var(--text-primary)', marginBottom: '14px', fontSize: '1.1rem', fontWeight: 600 }}>
                         Keyboard Shortcuts
                     </h3>
-                    <div
-                        style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                            gap: '8px',
-                        }}
-                    >
+                    <div className="about-shortcuts-grid">
                         {SHORTCUTS.map((shortcut) => (
                             <div
                                 key={shortcut.action}

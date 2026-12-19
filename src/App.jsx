@@ -4,6 +4,8 @@ import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import AboutPage from './components/AboutPage';
 import WelcomeScreen from './components/WelcomeScreen';
+import GraphView from './components/GraphView';
+import TasksView from './components/TasksView';
 import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
@@ -29,6 +31,8 @@ function App() {
   const [isResizing, setIsResizing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showAbout, setShowAbout] = useState(() => initialRoute.page === 'about');
+  const [showGraph, setShowGraph] = useState(() => initialRoute.page === 'graph');
+  const [showTasks, setShowTasks] = useState(() => initialRoute.page === 'tasks');
   const [saveStatus, setSaveStatus] = useState('saved');
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [viewMode, setViewMode] = useState(() => (
@@ -41,10 +45,15 @@ function App() {
   const saveTimeoutRef = useRef(null);
   const editorRef = useRef(null);
   const notesRef = useRef(notes);
+  const foldersRef = useRef(folders);
 
   useEffect(() => {
     notesRef.current = notes;
   }, [notes]);
+
+  useEffect(() => {
+    foldersRef.current = folders;
+  }, [folders]);
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState(null);
@@ -212,15 +221,33 @@ function App() {
         if (route.page === 'share') {
           setViewingSharedNote(true);
           setShowAbout(false);
+          setShowGraph(false);
+          setShowTasks(false);
           setActiveNoteId(null);
         } else if (route.page === 'about') {
           setViewingSharedNote(false);
           setShowAbout(true);
+          setShowGraph(false);
+          setShowTasks(false);
+          setActiveNoteId(null);
+        } else if (route.page === 'graph') {
+          setViewingSharedNote(false);
+          setShowAbout(false);
+          setShowGraph(true);
+          setShowTasks(false);
+          setActiveNoteId(null);
+        } else if (route.page === 'tasks') {
+          setViewingSharedNote(false);
+          setShowAbout(false);
+          setShowGraph(false);
+          setShowTasks(true);
           setActiveNoteId(null);
         } else if (route.page === 'note') {
           const matchedNote = notesToKeep.find(n => n.id === route.noteId && !n.deletedAt);
           setViewingSharedNote(false);
           setShowAbout(false);
+          setShowGraph(false);
+          setShowTasks(false);
           if (matchedNote) {
             setActiveNoteId(matchedNote.id);
             if (route.viewMode) {
@@ -235,6 +262,8 @@ function App() {
           // '/' home route -> show WelcomeScreen cleanly
           setViewingSharedNote(false);
           setShowAbout(false);
+          setShowGraph(false);
+          setShowTasks(false);
           setActiveNoteId(null);
         }
       } catch (err) {
@@ -258,6 +287,8 @@ function App() {
       if (route.page === 'share') {
         setViewingSharedNote(true);
         setShowAbout(false);
+        setShowGraph(false);
+        setShowTasks(false);
         setActiveNoteId(null);
         return;
       }
@@ -266,11 +297,31 @@ function App() {
 
       if (route.page === 'about') {
         setShowAbout(true);
+        setShowGraph(false);
+        setShowTasks(false);
+        if (isMobile) setSidebarOpen(false);
+        return;
+      }
+
+      if (route.page === 'graph') {
+        setShowAbout(false);
+        setShowGraph(true);
+        setShowTasks(false);
+        if (isMobile) setSidebarOpen(false);
+        return;
+      }
+
+      if (route.page === 'tasks') {
+        setShowAbout(false);
+        setShowGraph(false);
+        setShowTasks(true);
         if (isMobile) setSidebarOpen(false);
         return;
       }
 
       setShowAbout(false);
+      setShowGraph(false);
+      setShowTasks(false);
 
       if (route.page === 'note') {
         if (loading) return;
@@ -297,6 +348,8 @@ function App() {
   const handleSelectNote = useCallback((id) => {
     setActiveNoteId(id);
     setShowAbout(false);
+    setShowGraph(false);
+    setShowTasks(false);
     setViewingSharedNote(false);
     if (isMobile) setSidebarOpen(false);
     navigateTo(buildNotePath(id, viewMode));
@@ -305,20 +358,42 @@ function App() {
   const handleViewModeChange = useCallback((nextMode) => {
     if (!VALID_VIEW_MODES.includes(nextMode)) return;
     setViewMode(nextMode);
-    if (activeNoteId && !showAbout && !viewingSharedNote) {
+    if (activeNoteId && !showAbout && !showGraph && !showTasks && !viewingSharedNote) {
       navigateTo(buildNotePath(activeNoteId, nextMode), { replace: true });
     }
-  }, [activeNoteId, showAbout, viewingSharedNote]);
+  }, [activeNoteId, showAbout, showGraph, showTasks, viewingSharedNote]);
 
   const handleShowAbout = useCallback(() => {
     setShowAbout(true);
+    setShowGraph(false);
+    setShowTasks(false);
     setViewingSharedNote(false);
     if (isMobile) setSidebarOpen(false);
     navigateTo('/about');
   }, [isMobile]);
 
+  const handleOpenGraph = useCallback(() => {
+    setShowAbout(false);
+    setShowGraph(true);
+    setShowTasks(false);
+    setViewingSharedNote(false);
+    if (isMobile) setSidebarOpen(false);
+    navigateTo('/graph');
+  }, [isMobile]);
+
+  const handleOpenTasks = useCallback(() => {
+    setShowAbout(false);
+    setShowGraph(false);
+    setShowTasks(true);
+    setViewingSharedNote(false);
+    if (isMobile) setSidebarOpen(false);
+    navigateTo('/tasks');
+  }, [isMobile]);
+
   const handleCloseAbout = useCallback(() => {
     setShowAbout(false);
+    setShowGraph(false);
+    setShowTasks(false);
     if (activeNoteId && notesRef.current.some(n => n.id === activeNoteId && !n.deletedAt)) {
       navigateTo(buildNotePath(activeNoteId, viewMode));
     } else {
@@ -326,6 +401,58 @@ function App() {
       navigateTo('/');
     }
   }, [activeNoteId, viewMode]);
+
+  const handleOpenDailyNote = useCallback(async () => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const todayTitle = `${yyyy}-${mm}-${dd}`;
+
+    const existing = notesRef.current.find(
+      n => !n.deletedAt && (n.title || '').trim() === todayTitle
+    );
+    if (existing) {
+      handleSelectNote(existing.id);
+      return existing;
+    }
+
+    try {
+      let dailyFolder = foldersRef.current.find(
+        f => (f.name || '').trim().toLowerCase() === 'daily' && !f.parentId
+      );
+      if (!dailyFolder) {
+        dailyFolder = await createNewFolder('Daily', null);
+        setFolders(prev => [...prev, dailyFolder]);
+      }
+
+      const baseNote = await createNewNote('markdown', 'blank');
+      const dailyNote = {
+        ...baseNote,
+        title: todayTitle,
+        folderId: dailyFolder.id,
+        tags: ['daily'],
+        content: `# ${todayTitle}\n\n## Focus\n- [ ] Top priority for today\n\n## Notes\n\n\n## Summary\n- \n`,
+      };
+      const targetMode = isMobile ? 'edit' : 'split';
+      await saveNote(dailyNote);
+      setNotes(prev => [dailyNote, ...prev]);
+      setViewMode(targetMode);
+      setActiveNoteId(dailyNote.id);
+      setShowAbout(false);
+      setShowGraph(false);
+      setShowTasks(false);
+      setViewingSharedNote(false);
+      if (isMobile) setSidebarOpen(false);
+      navigateTo(buildNotePath(dailyNote.id, targetMode));
+      showToast(`Created daily note ${todayTitle}.`, 'success');
+      return dailyNote;
+    } catch (err) {
+      console.error('Failed to open daily note:', err);
+      showToast('Failed to open daily note.', 'error');
+      return null;
+    }
+  }, [handleSelectNote, isMobile, saveNote, showToast]);
 
   const handleCreateNote = useCallback(async (template = 'blank', folderId = null, customTitle = null) => {
     try {
@@ -343,6 +470,8 @@ function App() {
       setViewMode(targetMode);
       setActiveNoteId(newNote.id);
       setShowAbout(false);
+      setShowGraph(false);
+      setShowTasks(false);
       setViewingSharedNote(false);
       if (isMobile) setSidebarOpen(false);
       navigateTo(buildNotePath(newNote.id, targetMode));
@@ -455,11 +584,15 @@ function App() {
         e.preventDefault();
         setIsPaletteOpen(prev => !prev);
       }
+      if (e.altKey && e.key.toLowerCase() === 'd' && !viewingSharedNote) {
+        e.preventDefault();
+        handleOpenDailyNote();
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleForceSave, handleCreateNote, toggleTheme, viewingSharedNote]);
+  }, [handleForceSave, handleCreateNote, handleOpenDailyNote, toggleTheme, viewingSharedNote]);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -921,6 +1054,8 @@ function App() {
       setNotes(prev => [newNote, ...prev]);
       setActiveNoteId(newNote.id);
       setShowAbout(false);
+      setShowGraph(false);
+      setShowTasks(false);
       setViewingSharedNote(false);
       navigateTo(buildNotePath(newNote.id, viewMode));
     } catch (err) {
@@ -1104,6 +1239,8 @@ function App() {
   const handleGoHome = useCallback(() => {
     setViewingSharedNote(false);
     setShowAbout(false);
+    setShowGraph(false);
+    setShowTasks(false);
     setActiveNoteId(null);
     navigateTo('/');
   }, []);
@@ -1172,6 +1309,9 @@ function App() {
             onRestoreNote={handleRestoreNote}
             onUpdateNote={handleUpdateNote}
             onOpenCommandPalette={() => setIsPaletteOpen(true)}
+            onOpenGraph={handleOpenGraph}
+            onOpenTasks={handleOpenTasks}
+            onOpenDailyNote={handleOpenDailyNote}
           />
           {!isMobile && (
             <div
@@ -1199,12 +1339,34 @@ function App() {
         </div>
       )}
 
-      {/* Show About Page, Welcome Screen, or Editor */}
+      {/* Show About Page, Graph View, Task Board, Welcome Screen, or Editor */}
       {showAbout ? (
         <AboutPage onBack={handleCloseAbout} />
+      ) : showGraph ? (
+        <GraphView
+          notes={notes}
+          folders={folders}
+          activeNoteId={activeNoteId}
+          onSelectNote={handleSelectNote}
+          onBack={handleCloseAbout}
+          theme={theme}
+        />
+      ) : showTasks ? (
+        <TasksView
+          notes={notes}
+          folders={folders}
+          onUpdateNote={handleUpdateNote}
+          onSelectNote={handleSelectNote}
+          onBack={handleCloseAbout}
+        />
       ) : !activeNote ? (
         <WelcomeScreen
+          notes={notes}
+          onSelectNote={handleSelectNote}
           onCreateNote={handleCreateNote}
+          onOpenDailyNote={handleOpenDailyNote}
+          onOpenGraph={handleOpenGraph}
+          onOpenTasks={handleOpenTasks}
           onImportFile={handleImportFile}
           isMobile={isMobile}
           sidebarVisible={sidebarVisible}
@@ -1230,6 +1392,13 @@ function App() {
               setSidebarOpen(!sidebarOpen);
             } else {
               setSidebarVisible(!sidebarVisible);
+            }
+          }}
+          onCollapseSidebar={() => {
+            if (isMobile) {
+              setSidebarOpen(false);
+            } else {
+              setSidebarVisible(false);
             }
           }}
           sidebarVisible={isMobile ? true : sidebarVisible}
@@ -1289,6 +1458,9 @@ function App() {
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         onLockNote={handleLockNote}
         hasActiveNote={Boolean(activeNote)}
+        onOpenGraph={handleOpenGraph}
+        onOpenTasks={handleOpenTasks}
+        onOpenDailyNote={handleOpenDailyNote}
       />
 
       {importSummary && (
