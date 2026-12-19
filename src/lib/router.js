@@ -70,6 +70,14 @@ export function parseRoute(
         return { ...emptyRoute, page: 'about' };
     }
 
+    if (cleanPath === '/graph') {
+        return { ...emptyRoute, page: 'graph' };
+    }
+
+    if (cleanPath === '/tasks') {
+        return { ...emptyRoute, page: 'tasks' };
+    }
+
     if (cleanPath === '/share') {
         const params = new URLSearchParams(typeof search === 'string' ? search : '');
         const rawPasteId = params.get('p');
