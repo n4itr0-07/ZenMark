@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import BrandMark from './BrandMark';
+import '../styles/polish.css';
 import {
     Plus,
     Trash2,
@@ -29,6 +30,9 @@ import {
     Check,
     MoreHorizontal,
     Command,
+    Network,
+    ListTodo,
+    CalendarDays,
 } from 'lucide-react';
 
 const TAG_COLORS = [
@@ -60,28 +64,96 @@ const getTagColor = (tag) => {
     return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
 };
 
-const getCleanPreview = (content, isLocked) => {
+const normalizeHeadingText = (value) => (
+    (value || '')
+        .replace(/^🔒\s*/, '')
+        .replace(/[*_~`]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase()
+);
+
+const getCleanPreview = (content, isLocked, title = '') => {
     if (isLocked) return 'Locked note — password required';
     if (!content) return 'Empty note';
 
-    const clean = content
-        .replace(/```[\s\S]*?```/g, '')
-        .replace(/`([^`]+)`/g, '$1')
-        .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-        .replace(/\[\[([^\]]+)\]\]/g, '$1')
-        .replace(/^\s*#{1,6}\s+(.+)$/gm, '$1')
-        .replace(/^\s*>\s+(.+)$/gm, '$1')
-        .replace(/[*#_\-~[\]|]/g, '')
-        .trim();
+    const normalizedTitle = normalizeHeadingText(title);
+    const rawLines = content
+        .replace(/data:image\/[^)\s]+/gi, '')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .split('\n');
 
-    const lines = clean
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line.length > 0);
+    const cleanedLines = [];
+    let inFence = false;
+    let fenceChar = '';
+    let checkedFirstH1 = false;
 
-    if (lines.length === 0) return 'Empty note';
-    return lines.slice(0, 2).join(' ');
+    for (const rawLine of rawLines) {
+        const trimmed = rawLine.trim();
+
+        const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+        if (fenceMatch) {
+            const marker = fenceMatch[1][0];
+            if (!inFence) {
+                inFence = true;
+                fenceChar = marker;
+            } else if (marker === fenceChar) {
+                inFence = false;
+                fenceChar = '';
+            }
+            continue;
+        }
+        if (inFence || !trimmed) continue;
+
+        if (/^[-*_]{3,}$/.test(trimmed)) continue;
+
+        if (
+            /^\|.*\|$/.test(trimmed) ||
+            /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(trimmed)
+        ) {
+            continue;
+        }
+
+        let line = trimmed.replace(/^(?:>\s*)+/, '');
+
+        if (/^\[![A-Z]+\]\s*$/i.test(line)) continue;
+        line = line.replace(/^\[![A-Z]+\]\s*/i, '');
+
+        const h1Match = line.match(/^#\s+(.+)$/);
+        if (h1Match) {
+            const h1Text = h1Match[1].replace(/\s+#+\s*$/, '').trim();
+            if (!checkedFirstH1) {
+                checkedFirstH1 = true;
+                if (normalizedTitle && normalizeHeadingText(h1Text) === normalizedTitle) {
+                    continue;
+                }
+            }
+            line = h1Text;
+        } else {
+            line = line.replace(/^#{1,6}\s+(.+?)(?:\s+#+)?$/, '$1');
+        }
+
+        line = line.replace(/^(?:[-*+]|\d+\.)\s+\[[ xX]\]\s*/, '');
+        line = line.replace(/^(?:[-*+]|\d+\.)\s+/, '');
+
+        line = line
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, '$1')
+            .replace(/\[\[([^\]]+)\]\]/g, '$1')
+            .replace(/`([^`]+)`/g, '$1')
+            .replace(/[*_~]+/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        if (line) {
+            cleanedLines.push(line);
+            if (cleanedLines.length >= 2) break;
+        }
+    }
+
+    if (cleanedLines.length === 0) return 'Empty note';
+    return cleanedLines.join(' ');
 };
 
 const sortNotesList = (notesList, sortBy, sortOrder) => {
@@ -160,7 +232,7 @@ const NoteListItem = ({
                 </div>
 
                 <div className="file-item-preview">
-                    {getCleanPreview(note.content, note.locked)}
+                    {getCleanPreview(note.content, note.locked, displayTitle)}
                 </div>
 
                 {showMeta && (
@@ -521,6 +593,9 @@ const Sidebar = ({
     onRestoreNote,
     onUpdateNote,
     onOpenCommandPalette,
+    onOpenGraph,
+    onOpenTasks,
+    onOpenDailyNote,
 }) => {
     const [search, setSearch] = useState('');
     const [sortBy, setSortBy] = useState(() => localStorage.getItem('zenmark-sort-by') || 'updated');
@@ -1177,6 +1252,53 @@ const Sidebar = ({
                                 </div>
                             )}
                         </>
+                    )}
+                </div>
+            )}
+
+            {(onOpenGraph || onOpenDailyNote || onOpenTasks) && (
+                <div className="sidebar-quick-nav" aria-label="Quick navigation">
+                    {onOpenGraph && (
+                        <button
+                            type="button"
+                            className="sidebar-quick-nav-btn"
+                            onClick={() => {
+                                onOpenGraph();
+                                if (isMobile) onCloseSidebar?.();
+                            }}
+                            title="Open Note Graph"
+                        >
+                            <Network size={13} />
+                            <span>Graph</span>
+                        </button>
+                    )}
+                    {onOpenDailyNote && (
+                        <button
+                            type="button"
+                            className="sidebar-quick-nav-btn"
+                            onClick={() => {
+                                onOpenDailyNote();
+                                if (isMobile) onCloseSidebar?.();
+                            }}
+                            title="Open Today's Daily Note (Alt+D)"
+                        >
+                            <CalendarDays size={13} />
+                            <span>Daily</span>
+                        </button>
+                    )}
+                    {onOpenTasks && (
+                        <button
+                            type="button"
+                            className="sidebar-quick-nav-btn"
+                            onClick={() => {
+                                onOpenTasks();
+                                if (isMobile) onCloseSidebar?.();
+                            }}
+                            title="Open Task Board"
+                        >
+                            <ListTodo size={13} />
+                            <span>Tasks</span>
+                        </button>
                     )}
                 </div>
             )}

@@ -1,0 +1,134 @@
+/* Sidebar header spacing so "[Z] ZenMark [count]" never truncates at ~268px */
+.sidebar-header {
+  padding: 8px;
+  gap: 4px;
+}
+
+.sidebar-brand {
+  gap: 5px;
+}
+
+.sidebar-heading {
+  font-size: 0.9rem;
+  letter-spacing: -0.025em;
+}
+
+.sidebar-count {
+  font-size: 0.64rem;
+  padding: 0 5px;
+  line-height: 1.45;
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-header-actions {
+  gap: 2px;
+}
+
+.sidebar-header .icon-btn {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+}
+
+.sidebar-new-btn {
+  height: 26px;
+  padding: 0 6px;
+  gap: 2px;
+  font-size: 0.73rem;
+}
+
+/* Compact quick-navigation strip above sidebar footer */
+.sidebar-quick-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-sidebar);
+  flex-shrink: 0;
+}
+
+.sidebar-quick-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.sidebar-quick-nav-btn:hover {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.sidebar-quick-nav-btn:focus-visible {
+  outline: none;
+  border-color: var(--border-active);
+  background: var(--primary-soft);
+  color: var(--primary-color);
+}
+
+/* Always reveal pin/delete and folder actions subtly on narrow / touch viewports */
+@media (max-width: 768px) {
+  .file-item .file-actions {
+    display: flex;
+    opacity: 0.68;
+  }
+
+  .file-item.active .file-actions,
+  .file-item:focus-within .file-actions,
+  .file-item:hover .file-actions {
+    opacity: 1;
+  }
+
+  .folder-more-btn {
+    opacity: 0.68;
+  }
+
+  .folder-more-btn.open,
+  .folder-item:focus-within .folder-more-btn {
+    opacity: 1;
+  }
+}
+
+/* Sticky header bar for AboutPage */
+.about-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg-sidebar);
+  min-height: var(--header-height);
+  flex-shrink: 0;
+}
+
+/* Balanced 2-column shortcuts grid on desktop, single column on small phones */
+.about-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .about-shortcuts-grid {
+    grid-template-columns: 1fr;
+  }
+}
