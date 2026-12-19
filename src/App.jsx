@@ -178,7 +178,7 @@ function App() {
     localStorage.setItem('zenmark-theme', theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'light' ? '#f7f7f5' : '#0b0b0c');
+      metaTheme.setAttribute('content', theme === 'light' ? '#efede8' : '#0b0b0c');
     }
   }, [theme]);
 
