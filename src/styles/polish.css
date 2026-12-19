@@ -1,19 +1,20 @@
-/* Sidebar header spacing so "[Z] ZenMark [count]" never truncates at ~268px */
-.sidebar-header {
+.sidebar .sidebar-header {
   padding: 8px;
   gap: 4px;
 }
 
-.sidebar-brand {
+.sidebar .sidebar-brand {
   gap: 5px;
+  min-width: 0;
 }
 
-.sidebar-heading {
+.sidebar .sidebar-heading {
   font-size: 0.9rem;
   letter-spacing: -0.025em;
+  flex-shrink: 0;
 }
 
-.sidebar-count {
+.sidebar .sidebar-count {
   font-size: 0.64rem;
   padding: 0 5px;
   line-height: 1.45;
@@ -22,18 +23,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-.sidebar-header-actions {
+.sidebar .sidebar-header-actions {
   gap: 2px;
 }
 
-.sidebar-header .icon-btn {
+.sidebar .sidebar-header .icon-btn {
   width: 26px;
   height: 26px;
   min-width: 26px;
   min-height: 26px;
 }
 
-.sidebar-new-btn {
+.sidebar .sidebar-new-btn {
   height: 26px;
   padding: 0 6px;
   gap: 2px;

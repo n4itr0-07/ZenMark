@@ -107,6 +107,12 @@
 .tasks-group-btn.active {
     background: var(--primary-soft);
     color: var(--primary-color);
+    box-shadow: inset 0 0 0 1px var(--border-active);
+}
+
+.tasks-group-btn[aria-pressed="false"] {
+    background: transparent;
+    color: var(--text-secondary);
 }
 
 .tasks-scroll-area {
