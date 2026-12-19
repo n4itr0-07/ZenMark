@@ -48,13 +48,21 @@ import {
     GitBranch,
     Asterisk,
     ClipboardCopy,
+    Search,
+    PanelRight,
+    FileCode,
+    Info,
+    ListOrdered,
 } from 'lucide-react';
 import MarkdownRenderer, { extractHeadings } from './MarkdownRenderer';
+import CodeEditor from './CodeEditor';
 import { getNoteHistory } from '../lib/storage';
 import { saveImageAsset, extractInlineDataImages } from '../lib/images';
+import { exportNoteAsHtml } from '../lib/exportHtml';
 
 const VALID_VIEW_MODES = ['edit', 'split', 'preview'];
 const SPLIT_RATIO_STORAGE_KEY = 'zenmark-split-ratio';
+const LINE_NUMBERS_STORAGE_KEY = 'zenmark-line-numbers';
 const MIN_SPLIT_RATIO = 30;
 const MAX_SPLIT_RATIO = 70;
 const DEFAULT_SPLIT_RATIO = 50;
@@ -265,6 +273,7 @@ const Editor = ({
     onUpdateNote,
     onDownload,
     onToggleSidebar,
+    onCollapseSidebar,
     sidebarVisible,
     saveStatus = 'saved',
     theme = 'dark',
@@ -277,6 +286,7 @@ const Editor = ({
     onOpenShortcuts,
     notes = [],
     onNavigateToNote,
+    onResolveNote,
     onLockNote,
     isLocked = false,
     isLockedAndNotUnlocked = false,
@@ -302,29 +312,38 @@ const Editor = ({
 
     const [copiedMarkdown, setCopiedMarkdown] = useState(false);
     const [tagInput, setTagInput] = useState('');
-    const [showTagInput, setShowTagInput] = useState(false);
     const [showTablePicker, setShowTablePicker] = useState(false);
     const [hoveredCell, setHoveredCell] = useState(null);
-    const [slashMenu, setSlashMenu] = useState({ show: false, filter: '', index: 0, pos: 0 });
-    const [wikiMenu, setWikiMenu] = useState({ show: false, filter: '', index: 0, pos: 0 });
-    const [showBottomPanel, setShowBottomPanel] = useState(false);
-    const [bottomPanelTab, setBottomPanelTab] = useState('backlinks');
+    const [slashMenu, setSlashMenu] = useState({ show: false, filter: '', index: 0, pos: 0, coords: null });
+    const [wikiMenu, setWikiMenu] = useState({ show: false, filter: '', index: 0, pos: 0, coords: null });
+    const [showInspector, setShowInspector] = useState(false);
+    const [inspectorTab, setInspectorTab] = useState('outline');
     const [historySnapshots, setHistorySnapshots] = useState([]);
     const [compareSnapshot, setCompareSnapshot] = useState(null);
     const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
-    const [showTOC, setShowTOC] = useState(false);
     const [activeHeadingId, setActiveHeadingId] = useState(null);
     const [unlockErrorNoteId, setUnlockErrorNoteId] = useState(null);
     const [shakeNoteId, setShakeNoteId] = useState(null);
     const [dismissedTrashNoteId, setDismissedTrashNoteId] = useState(null);
-    const [showMobileActions, setShowMobileActions] = useState(false);
+    const [showOverflowMenu, setShowOverflowMenu] = useState(false);
     const [isDragging, setIsDragging] = useState(false);
     const [lightboxImage, setLightboxImage] = useState(null);
     const [isCompactingImages, setIsCompactingImages] = useState(false);
     const [dismissedLegacyNoteId, setDismissedLegacyNoteId] = useState(null);
     const [imageNotice, setImageNotice] = useState(null);
+    const [showLineNumbers, setShowLineNumbers] = useState(() => {
+        try {
+            return window.localStorage.getItem(LINE_NUMBERS_STORAGE_KEY) === 'true';
+        } catch {
+            return false;
+        }
+    });
+    const [isNarrowViewport, setIsNarrowViewport] = useState(() => (
+        typeof window !== 'undefined' ? window.innerWidth <= 1366 : false
+    ));
 
-    const textareaRef = useRef(null);
+    const editorRef = useRef(null);
+    const editorPaneRef = useRef(null);
     const fileInputRef = useRef(null);
     const previewRef = useRef(null);
     const splitContainerRef = useRef(null);
@@ -333,11 +352,18 @@ const Editor = ({
     const copyMarkdownTimeoutRef = useRef(null);
     const imageNoticeTimeoutRef = useRef(null);
     const shakeTimeoutRef = useRef(null);
-    const tagInputRef = useRef(null);
     const slashMenuRef = useRef(null);
     const wikiMenuRef = useRef(null);
     const activeNoteRef = useRef(activeNote);
     const onUpdateNoteRef = useRef(onUpdateNote);
+
+    useEffect(() => {
+        const handleResize = () => {
+            setIsNarrowViewport(window.innerWidth <= 1366);
+        };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
 
     useEffect(() => {
         activeNoteRef.current = activeNote;
@@ -400,27 +426,33 @@ const Editor = ({
     const tocHeadings = useMemo(() => extractHeadings(noteContent), [noteContent]);
 
     useEffect(() => {
-        if (!lightboxImage && !showMobileActions && !showTablePicker && !isCompareModalOpen) return;
+        if (!lightboxImage && !showOverflowMenu && !showTablePicker && !isCompareModalOpen && !showInspector) return;
         const handleEscape = (e) => {
             if (e.key !== 'Escape') return;
             if (lightboxImage) {
                 setLightboxImage(null);
                 return;
             }
-            if (showMobileActions) {
-                setShowMobileActions(false);
+            if (showOverflowMenu) {
+                setShowOverflowMenu(false);
+                return;
             }
             if (showTablePicker) {
                 setShowTablePicker(false);
+                return;
             }
             if (isCompareModalOpen) {
                 setIsCompareModalOpen(false);
                 setCompareSnapshot(null);
+                return;
+            }
+            if (showInspector && isNarrowViewport) {
+                setShowInspector(false);
             }
         };
         document.addEventListener('keydown', handleEscape);
         return () => document.removeEventListener('keydown', handleEscape);
-    }, [lightboxImage, showMobileActions, showTablePicker, isCompareModalOpen]);
+    }, [lightboxImage, showOverflowMenu, showTablePicker, isCompareModalOpen, showInspector, isNarrowViewport]);
 
     useEffect(() => {
         if (!activeNoteId) return;
@@ -437,7 +469,7 @@ const Editor = ({
         };
         loadHistory();
         return () => { active = false; };
-    }, [activeNoteId, showBottomPanel, bottomPanelTab]);
+    }, [activeNoteId, showInspector, inspectorTab]);
 
     useEffect(() => {
         if (!isResizing) return;
@@ -523,6 +555,39 @@ const Editor = ({
             updatedAt: new Date().toISOString(),
         });
     }, []);
+
+    const toggleLineNumbers = useCallback(() => {
+        setShowLineNumbers((prev) => {
+            const next = !prev;
+            try {
+                window.localStorage.setItem(LINE_NUMBERS_STORAGE_KEY, String(next));
+            } catch {
+                // Ignore storage errors
+            }
+            return next;
+        });
+    }, []);
+
+    const handleExportHtml = useCallback(() => {
+        const current = activeNoteRef.current;
+        if (!current || isLockedAndNotUnlocked) return;
+        try {
+            const renderedHtml = previewRef.current?.querySelector('.markdown-body')?.innerHTML || '';
+            exportNoteAsHtml(current, { theme, renderedHtml });
+        } catch (err) {
+            console.error('Failed to export HTML:', err);
+            showImageNotice('error', 'Failed to export note as HTML.');
+        }
+    }, [theme, isLockedAndNotUnlocked, showImageNotice]);
+
+    const handleOpenSearch = useCallback(() => {
+        if (viewMode === 'preview') {
+            setViewMode('edit');
+            setTimeout(() => editorRef.current?.openSearch(), 40);
+            return;
+        }
+        editorRef.current?.openSearch();
+    }, [viewMode, setViewMode]);
 
     const handleCopyMarkdown = useCallback(async () => {
         if (!activeNote || isLockedAndNotUnlocked) return;
@@ -676,10 +741,24 @@ const Editor = ({
         } else if (e.key === 'Backspace' && !tagInput && noteTags.length > 0) {
             removeTag(noteTags[noteTags.length - 1]);
         } else if (e.key === 'Escape') {
-            setShowTagInput(false);
             setTagInput('');
         }
     }, [addTag, removeTag, tagInput, noteTags]);
+
+    const computeMenuCoords = useCallback(() => {
+        const pane = editorPaneRef.current;
+        const coords = editorRef.current?.getCursorCoords?.();
+        if (!pane || !coords) return null;
+        const paneRect = pane.getBoundingClientRect();
+        const rawTop = coords.bottom - paneRect.top + 4;
+        const rawLeft = coords.left - paneRect.left;
+        const maxTop = Math.max(48, paneRect.height - 260);
+        const maxLeft = Math.max(12, paneRect.width - 260);
+        return {
+            top: Math.max(42, Math.min(maxTop, rawTop)),
+            left: Math.max(12, Math.min(maxLeft, rawLeft)),
+        };
+    }, []);
 
     const filteredSlashCommands = useMemo(() => {
         if (!slashMenu.filter) return SLASH_COMMANDS;
@@ -690,31 +769,19 @@ const Editor = ({
     }, [slashMenu.filter]);
 
     const insertSlashCommand = useCallback((cmd) => {
-        const textarea = textareaRef.current;
+        const editor = editorRef.current;
         const current = activeNoteRef.current;
-        if (!textarea || !current) return;
+        if (!editor || !current) return;
 
-        const text = current.content || '';
         const slashStart = slashMenu.pos;
-        const slashEnd = textarea.selectionStart;
-
-        const before = text.substring(0, slashStart);
-        const after = text.substring(slashEnd);
-        const newText = before + cmd.insert + after;
+        const slashEnd = editor.selectionStart;
         const cursorPos = typeof cmd.cursorOffset === 'number'
             ? slashStart + cmd.cursorOffset
             : slashStart + cmd.insert.length;
 
-        onEditField('content', newText);
-        setSlashMenu({ show: false, filter: '', index: 0, pos: 0 });
-
-        setTimeout(() => {
-            if (textareaRef.current) {
-                textareaRef.current.focus();
-                textareaRef.current.setSelectionRange(cursorPos, cursorPos);
-            }
-        }, 0);
-    }, [slashMenu.pos, onEditField]);
+        editor.replaceRange(slashStart, slashEnd, cmd.insert, cursorPos);
+        setSlashMenu({ show: false, filter: '', index: 0, pos: 0, coords: null });
+    }, [slashMenu.pos]);
 
     const filteredWikiNotes = useMemo(() => {
         const f = wikiMenu.filter.toLowerCase();
@@ -727,12 +794,12 @@ const Editor = ({
     }, [notes, wikiMenu.filter]);
 
     const insertWikiLink = useCallback(async (option) => {
-        const textarea = textareaRef.current;
+        const editor = editorRef.current;
         const current = activeNoteRef.current;
-        if (!textarea || !current) return;
+        if (!editor || !current) return;
 
         const startPos = wikiMenu.pos;
-        const endPos = textarea.selectionStart;
+        const endPos = editor.selectionStart;
         const targetNoteId = current.id;
 
         let targetTitle = option.title;
@@ -742,41 +809,22 @@ const Editor = ({
         }
 
         const latest = activeNoteRef.current;
-        if (!latest || latest.id !== targetNoteId) return;
+        if (!latest || latest.id !== targetNoteId || !editorRef.current) return;
 
-        const text = latest.content || '';
-        const before = text.substring(0, startPos);
-        const after = text.substring(endPos);
         const insertText = `${targetTitle}]]`;
-        const newText = before + insertText + after;
-        const cursorPos = startPos + insertText.length;
-
-        onUpdateNoteRef.current({
-            ...latest,
-            content: newText,
-            updatedAt: new Date().toISOString(),
-        });
-        setWikiMenu({ show: false, filter: '', index: 0, pos: 0 });
-
-        setTimeout(() => {
-            if (textareaRef.current) {
-                textareaRef.current.focus();
-                textareaRef.current.setSelectionRange(cursorPos, cursorPos);
-            }
-        }, 0);
+        editorRef.current.replaceRange(startPos, endPos, insertText, startPos + insertText.length);
+        setWikiMenu({ show: false, filter: '', index: 0, pos: 0, coords: null });
     }, [wikiMenu.pos, onCreateNote]);
 
-    const handleContentChange = useCallback((e) => {
-        const textarea = e.target;
-        const value = textarea.value;
-        const cursorPos = textarea.selectionStart;
+    const handleContentChange = useCallback((value, sel) => {
+        const cursorPos = typeof sel?.selectionStart === 'number' ? sel.selectionStart : value.length;
 
         onEditField('content', value);
 
         if (slashMenu.show) {
             const typed = value.substring(slashMenu.pos, cursorPos);
             if (typed.includes(' ') || typed.includes('\n') || cursorPos <= slashMenu.pos) {
-                setSlashMenu({ show: false, filter: '', index: 0, pos: 0 });
+                setSlashMenu({ show: false, filter: '', index: 0, pos: 0, coords: null });
             } else {
                 setSlashMenu(prev => ({ ...prev, filter: typed.replace('/', ''), index: 0 }));
             }
@@ -786,7 +834,7 @@ const Editor = ({
         if (wikiMenu.show) {
             const typed = value.substring(wikiMenu.pos, cursorPos);
             if (typed.includes('\n') || typed.includes(']') || cursorPos <= wikiMenu.pos) {
-                setWikiMenu({ show: false, filter: '', index: 0, pos: 0 });
+                setWikiMenu({ show: false, filter: '', index: 0, pos: 0, coords: null });
             } else {
                 setWikiMenu(prev => ({ ...prev, filter: typed, index: 0 }));
             }
@@ -796,11 +844,11 @@ const Editor = ({
         const lineStart = value.lastIndexOf('\n', cursorPos - 2) + 1;
         const lineBeforeCursor = value.substring(lineStart, cursorPos);
         if (lineBeforeCursor.endsWith('[[') && noteFormat === 'markdown') {
-            setWikiMenu({ show: true, filter: '', index: 0, pos: cursorPos });
+            setWikiMenu({ show: true, filter: '', index: 0, pos: cursorPos, coords: computeMenuCoords() });
         } else if (lineBeforeCursor === '/' && noteFormat === 'markdown') {
-            setSlashMenu({ show: true, filter: '', index: 0, pos: cursorPos - 1 });
+            setSlashMenu({ show: true, filter: '', index: 0, pos: cursorPos - 1, coords: computeMenuCoords() });
         }
-    }, [slashMenu.show, slashMenu.pos, wikiMenu.show, wikiMenu.pos, noteFormat, onEditField]);
+    }, [slashMenu.show, slashMenu.pos, wikiMenu.show, wikiMenu.pos, noteFormat, onEditField, computeMenuCoords]);
 
     const handleSlashKeyDown = useCallback((e) => {
         if (!slashMenu.show) return false;
@@ -825,7 +873,7 @@ const Editor = ({
         }
         if (e.key === 'Escape') {
             e.preventDefault();
-            setSlashMenu({ show: false, filter: '', index: 0, pos: 0 });
+            setSlashMenu({ show: false, filter: '', index: 0, pos: 0, coords: null });
             return true;
         }
         return false;
@@ -854,88 +902,11 @@ const Editor = ({
         }
         if (e.key === 'Escape') {
             e.preventDefault();
-            setWikiMenu({ show: false, filter: '', index: 0, pos: 0 });
+            setWikiMenu({ show: false, filter: '', index: 0, pos: 0, coords: null });
             return true;
         }
         return false;
     }, [wikiMenu, filteredWikiNotes, insertWikiLink]);
-
-    const handleTextareaTab = useCallback((e) => {
-        if (e.key !== 'Tab') return;
-        const textarea = textareaRef.current;
-        const current = activeNoteRef.current;
-        if (!textarea || !current || current.deletedAt) return;
-
-        e.preventDefault();
-        const text = current.content || '';
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-
-        if (e.shiftKey) {
-            const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-            const selectedBlock = text.substring(lineStart, end);
-            const lines = selectedBlock.split('\n');
-            let removedFromFirst = 0;
-            let totalRemoved = 0;
-            const outdented = lines.map((line, idx) => {
-                if (line.startsWith('  ')) {
-                    if (idx === 0) removedFromFirst = 2;
-                    totalRemoved += 2;
-                    return line.slice(2);
-                }
-                if (line.startsWith(' ') || line.startsWith('\t')) {
-                    if (idx === 0) removedFromFirst = 1;
-                    totalRemoved += 1;
-                    return line.slice(1);
-                }
-                return line;
-            }).join('\n');
-
-            if (totalRemoved === 0) return;
-            const newText = text.substring(0, lineStart) + outdented + text.substring(end);
-            const newStart = Math.max(lineStart, start - removedFromFirst);
-            const newEnd = Math.max(newStart, end - totalRemoved);
-            onEditField('content', newText);
-
-            setTimeout(() => {
-                if (textareaRef.current) {
-                    textareaRef.current.focus();
-                    textareaRef.current.setSelectionRange(newStart, newEnd);
-                }
-            }, 0);
-            return;
-        }
-
-        if (start !== end && text.substring(start, end).includes('\n')) {
-            const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-            const selectedBlock = text.substring(lineStart, end);
-            const lines = selectedBlock.split('\n');
-            const indented = lines.map(line => `  ${line}`).join('\n');
-            const newText = text.substring(0, lineStart) + indented + text.substring(end);
-            const newStart = start + 2;
-            const newEnd = end + lines.length * 2;
-            onEditField('content', newText);
-
-            setTimeout(() => {
-                if (textareaRef.current) {
-                    textareaRef.current.focus();
-                    textareaRef.current.setSelectionRange(newStart, newEnd);
-                }
-            }, 0);
-            return;
-        }
-
-        const newText = text.substring(0, start) + '  ' + text.substring(end);
-        const newPos = start + 2;
-        onEditField('content', newText);
-
-        setTimeout(() => {
-            if (textareaRef.current) {
-                textareaRef.current.focus();
-                textareaRef.current.setSelectionRange(newPos, newPos);
-            }
-        }, 0);
-    }, [onEditField]);
 
     const processImageFile = useCallback(async (file) => {
         if (!file || !file.type.startsWith('image/')) return;
@@ -943,9 +914,9 @@ const Editor = ({
         if (!current || current.deletedAt || (current.format || 'markdown') !== 'markdown') return;
 
         const targetNoteId = current.id;
-        const textarea = textareaRef.current;
-        const insertStart = textarea ? textarea.selectionStart : (current.content || '').length;
-        const insertEnd = textarea ? textarea.selectionEnd : insertStart;
+        const editor = editorRef.current;
+        const insertStart = editor ? editor.selectionStart : (current.content || '').length;
+        const insertEnd = editor ? editor.selectionEnd : insertStart;
         const cleanAlt = sanitizeImageAlt(file.name);
 
         try {
@@ -958,21 +929,17 @@ const Editor = ({
             const safeStart = Math.min(insertStart, latestContent.length);
             const safeEnd = Math.min(Math.max(safeStart, insertEnd), latestContent.length);
             const imgMd = `\n![${cleanAlt}](${imgRef})\n`;
-            const newText = latestContent.substring(0, safeStart) + imgMd + latestContent.substring(safeEnd);
 
-            onUpdateNoteRef.current({
-                ...latest,
-                content: newText,
-                updatedAt: new Date().toISOString(),
-            });
-
-            setTimeout(() => {
-                if (textareaRef.current) {
-                    const newPos = safeStart + imgMd.length;
-                    textareaRef.current.focus();
-                    textareaRef.current.setSelectionRange(newPos, newPos);
-                }
-            }, 0);
+            if (editorRef.current) {
+                editorRef.current.replaceRange(safeStart, safeEnd, imgMd, safeStart + imgMd.length);
+            } else {
+                const newText = latestContent.substring(0, safeStart) + imgMd + latestContent.substring(safeEnd);
+                onUpdateNoteRef.current({
+                    ...latest,
+                    content: newText,
+                    updatedAt: new Date().toISOString(),
+                });
+            }
         } catch (err) {
             console.error('Failed to insert image:', err);
             showImageNotice('error', 'Failed to process or save image.', targetNoteId);
@@ -1004,9 +971,9 @@ const Editor = ({
             e.preventDefault();
             const current = activeNoteRef.current;
             const targetNoteId = current.id;
-            const textarea = textareaRef.current;
-            const insertStart = textarea ? textarea.selectionStart : (current.content || '').length;
-            const insertEnd = textarea ? textarea.selectionEnd : insertStart;
+            const editor = editorRef.current;
+            const insertStart = editor ? editor.selectionStart : (current.content || '').length;
+            const insertEnd = editor ? editor.selectionEnd : insertStart;
 
             try {
                 const { content: cleanedText, migratedCount } = await extractInlineDataImages(pastedText);
@@ -1016,13 +983,17 @@ const Editor = ({
                 const latestContent = latest.content || '';
                 const safeStart = Math.min(insertStart, latestContent.length);
                 const safeEnd = Math.min(Math.max(safeStart, insertEnd), latestContent.length);
-                const newText = latestContent.substring(0, safeStart) + cleanedText + latestContent.substring(safeEnd);
 
-                onUpdateNoteRef.current({
-                    ...latest,
-                    content: newText,
-                    updatedAt: new Date().toISOString(),
-                });
+                if (editorRef.current) {
+                    editorRef.current.replaceRange(safeStart, safeEnd, cleanedText, safeStart + cleanedText.length);
+                } else {
+                    const newText = latestContent.substring(0, safeStart) + cleanedText + latestContent.substring(safeEnd);
+                    onUpdateNoteRef.current({
+                        ...latest,
+                        content: newText,
+                        updatedAt: new Date().toISOString(),
+                    });
+                }
 
                 if (migratedCount > 0) {
                     showImageNotice(
@@ -1031,14 +1002,6 @@ const Editor = ({
                         targetNoteId
                     );
                 }
-
-                setTimeout(() => {
-                    if (textareaRef.current) {
-                        const newPos = safeStart + cleanedText.length;
-                        textareaRef.current.focus();
-                        textareaRef.current.setSelectionRange(newPos, newPos);
-                    }
-                }, 0);
             } catch (err) {
                 console.error('Failed to compact pasted images:', err);
                 showImageNotice('error', 'Failed to compact pasted inline images.', targetNoteId);
@@ -1047,46 +1010,26 @@ const Editor = ({
     }, [noteFormat, processImageFile, showImageNotice]);
 
     const handleDrop = useCallback((e) => {
-        e.preventDefault();
-        setIsDragging(false);
         const files = e.dataTransfer?.files;
         if (files?.length > 0) {
             for (const file of files) {
                 if (file.type.startsWith('image/')) {
+                    e.preventDefault();
+                    setIsDragging(false);
                     processImageFile(file);
                     return;
                 }
             }
         }
+        setIsDragging(false);
     }, [processImageFile]);
 
     const insertFormatting = useCallback((prefix, suffix = prefix) => {
-        const textarea = textareaRef.current;
+        const editor = editorRef.current;
         const current = activeNoteRef.current;
-        if (!textarea || !current || current.deletedAt) return;
-
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-        const text = current.content || '';
-        const selectedText = text.substring(start, end);
-
-        const newText = selectedText
-            ? text.substring(0, start) + prefix + selectedText + suffix + text.substring(end)
-            : text.substring(0, start) + prefix + suffix + text.substring(end);
-
-        const newCursorPos = selectedText
-            ? end + prefix.length + suffix.length
-            : start + prefix.length;
-
-        onEditField('content', newText);
-
-        setTimeout(() => {
-            if (textareaRef.current) {
-                textareaRef.current.focus();
-                textareaRef.current.setSelectionRange(newCursorPos, newCursorPos);
-            }
-        }, 0);
-    }, [onEditField]);
+        if (!editor || !current || current.deletedAt) return;
+        editor.wrapSelection(prefix, suffix, '');
+    }, []);
 
     const handleBold = useCallback(() => insertFormatting('**'), [insertFormatting]);
     const handleItalic = useCallback(() => insertFormatting('*'), [insertFormatting]);
@@ -1115,7 +1058,8 @@ const Editor = ({
         const handleKeyDown = (e) => {
             const current = activeNoteRef.current;
             if (!current || (current.format || 'markdown') !== 'markdown' || current.deletedAt) return;
-            if (document.activeElement !== textareaRef.current) return;
+            const editorEl = editorRef.current?.getElement?.();
+            if (!editorEl || (document.activeElement !== editorEl && !editorEl.contains(document.activeElement))) return;
             if (!(e.ctrlKey || e.metaKey)) return;
 
             const key = e.key.toLowerCase();
@@ -1153,15 +1097,14 @@ const Editor = ({
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [handleBold, handleItalic, handleLink, handleCode, handleCodeBlock, handleStrikethrough, handleHeading, handleQuote, handleList]);
 
-    const handleEditorScroll = useCallback((e) => {
+    const handleEditorScroll = useCallback((scrollInfo) => {
         if (activeScrollSource.current === 'preview') return;
         const preview = previewRef.current;
         if (!preview) return;
         activeScrollSource.current = 'editor';
 
-        const editor = e.target;
-        const maxEditorScroll = editor.scrollHeight - editor.clientHeight;
-        const percentage = maxEditorScroll > 0 ? editor.scrollTop / maxEditorScroll : 0;
+        const maxEditorScroll = scrollInfo.scrollHeight - scrollInfo.clientHeight;
+        const percentage = maxEditorScroll > 0 ? scrollInfo.scrollTop / maxEditorScroll : 0;
         preview.scrollTop = percentage * (preview.scrollHeight - preview.clientHeight);
 
         clearTimeout(scrollTimeoutRef.current);
@@ -1173,7 +1116,7 @@ const Editor = ({
     const handlePreviewScroll = useCallback((e) => {
         const preview = e.target;
         if (activeScrollSource.current !== 'editor') {
-            const editor = textareaRef.current;
+            const editor = editorRef.current;
             if (editor) {
                 activeScrollSource.current = 'preview';
                 const maxPreviewScroll = preview.scrollHeight - preview.clientHeight;
@@ -1187,7 +1130,7 @@ const Editor = ({
             }
         }
 
-        if (showTOC && tocHeadings.length > 0) {
+        if (showInspector && inspectorTab === 'outline' && tocHeadings.length > 0) {
             let currentActive = tocHeadings[0].id;
             const containerRect = preview.getBoundingClientRect();
             for (const heading of tocHeadings) {
@@ -1203,22 +1146,20 @@ const Editor = ({
             }
             setActiveHeadingId(currentActive);
         }
-    }, [showTOC, tocHeadings]);
+    }, [showInspector, inspectorTab, tocHeadings]);
 
     const handleTOCClick = useCallback((heading) => {
         if (viewMode === 'edit') {
-            const textarea = textareaRef.current;
-            if (textarea && noteContent) {
-                textarea.focus();
+            const editor = editorRef.current;
+            if (editor && noteContent) {
+                editor.focus();
                 const lines = noteContent.split('\n');
                 let charPos = 0;
                 for (let i = 0; i < heading.lineIndex && i < lines.length; i++) {
                     charPos += lines[i].length + 1;
                 }
                 const lineLen = lines[heading.lineIndex]?.length ?? 0;
-                textarea.setSelectionRange(charPos, charPos + lineLen);
-                const lineHeight = 26;
-                textarea.scrollTop = Math.max(0, (heading.lineIndex - 4) * lineHeight);
+                editor.setSelectionRange(charPos, charPos + lineLen);
             }
         } else {
             const previewEl = previewRef.current;
@@ -1249,14 +1190,18 @@ const Editor = ({
         }
     }, [processImageFile]);
 
-    const handleTogglePanelTab = useCallback((tab) => {
-        if (showBottomPanel && bottomPanelTab === tab) {
-            setShowBottomPanel(false);
-        } else {
-            setShowBottomPanel(true);
-            setBottomPanelTab(tab);
+    const handleToggleInspector = useCallback((tab) => {
+        if (tab) {
+            if (showInspector && inspectorTab === tab) {
+                setShowInspector(false);
+            } else {
+                setInspectorTab(tab);
+                setShowInspector(true);
+            }
+            return;
         }
-    }, [showBottomPanel, bottomPanelTab]);
+        setShowInspector((prev) => !prev);
+    }, [showInspector, inspectorTab]);
 
     const handleCompareHistory = useCallback((snapshot) => {
         setCompareSnapshot(snapshot);
@@ -1282,7 +1227,7 @@ const Editor = ({
 
     return (
         <div className="main-content">
-            <div className="toolbar">
+            <div className="toolbar editor-toolbar">
                 <div className="toolbar-left">
                     <button
                         className="icon-btn"
@@ -1304,20 +1249,6 @@ const Editor = ({
                 </div>
 
                 <div className="toolbar-right">
-                    {!isMobile && (
-                        <>
-                            <button
-                                className={`icon-btn ${noteFormat === 'markdown' ? 'active' : ''}`}
-                                onClick={toggleFormat}
-                                title={noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                {noteFormat === 'markdown' ? <Hash size={15} /> : <Type size={15} />}
-                            </button>
-                            <div className="toolbar-divider" />
-                        </>
-                    )}
-
                     {isMobile && noteFormat === 'markdown' ? (
                         <div className="view-mode-segmented" role="group" aria-label="Editor view mode">
                             <button
@@ -1342,6 +1273,7 @@ const Editor = ({
                     ) : (
                         <div className="view-mode-group" role="group" aria-label="Editor view mode">
                             <button
+                                type="button"
                                 className={`icon-btn ${viewMode === 'edit' ? 'active' : ''}`}
                                 onClick={() => setViewMode('edit')}
                                 title="Edit Mode"
@@ -1355,6 +1287,7 @@ const Editor = ({
                                 <>
                                     {!isMobile && (
                                         <button
+                                            type="button"
                                             className={`icon-btn ${viewMode === 'split' ? 'active' : ''}`}
                                             onClick={() => setViewMode('split')}
                                             title="Split View"
@@ -1365,6 +1298,7 @@ const Editor = ({
                                         </button>
                                     )}
                                     <button
+                                        type="button"
                                         className={`icon-btn ${viewMode === 'preview' ? 'active' : ''}`}
                                         onClick={() => setViewMode('preview')}
                                         title="Preview Mode"
@@ -1378,338 +1312,313 @@ const Editor = ({
                         </div>
                     )}
 
-                    {!isMobile ? (
-                        <>
-                            <div className="toolbar-divider" />
+                    {!isMobile && (
+                        <button
+                            type="button"
+                            className="editor-action-pill"
+                            onClick={onShare}
+                            title="Share Note"
+                            aria-label="Share Note"
+                            disabled={isLockedAndNotUnlocked}
+                        >
+                            <Share2 size={14} />
+                            <span className="editor-action-pill-label">Share</span>
+                        </button>
+                    )}
 
-                            <button
-                                className={`icon-btn ${copiedMarkdown ? 'active' : ''}`}
-                                onClick={handleCopyMarkdown}
-                                title={copiedMarkdown ? 'Copied!' : 'Copy Markdown'}
-                                aria-label="Copy Markdown"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                {copiedMarkdown ? <Check size={15} style={{ color: 'var(--success)' }} /> : <ClipboardCopy size={15} />}
-                            </button>
-                            <button
-                                className="icon-btn"
-                                onClick={() => onDownload?.(activeNote, noteFormat === 'markdown' ? 'md' : 'txt')}
-                                title={`Download ${noteFormat === 'markdown' ? '.md' : '.txt'}`}
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Download size={15} />
-                            </button>
-                            <button
-                                className="icon-btn share-btn"
-                                onClick={onShare}
-                                title="Share Note"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Share2 size={15} />
-                            </button>
-                            {isLocked ? (
-                                isLockedAndNotUnlocked ? (
+                    <button
+                        type="button"
+                        className={`icon-btn ${showInspector ? 'active' : ''}`}
+                        onClick={() => handleToggleInspector()}
+                        title={showInspector ? 'Hide Inspector' : 'Show Inspector (Outline, Links, Info, History)'}
+                        aria-label={showInspector ? 'Hide Inspector' : 'Show Inspector'}
+                        aria-pressed={showInspector}
+                        disabled={isLockedAndNotUnlocked}
+                    >
+                        <PanelRight size={16} />
+                    </button>
+
+                    <div className="editor-overflow-wrap">
+                        <button
+                            type="button"
+                            className={`icon-btn ${showOverflowMenu ? 'active' : ''}`}
+                            onClick={() => setShowOverflowMenu(prev => !prev)}
+                            title="More actions"
+                            aria-label="More actions"
+                            aria-expanded={showOverflowMenu}
+                            aria-haspopup="menu"
+                        >
+                            <MoreVertical size={16} />
+                        </button>
+                        {showOverflowMenu && (
+                            <>
+                                <div className="dropdown-backdrop" onClick={() => setShowOverflowMenu(false)} />
+                                <div className="dropdown-menu editor-overflow-menu" role="menu">
                                     <button
-                                        className="icon-btn active"
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
                                         onClick={() => {
-                                            const pwdInput = document.querySelector('input[name="password"]');
-                                            if (pwdInput) pwdInput.focus();
+                                            toggleFormat();
+                                            setShowOverflowMenu(false);
                                         }}
-                                        title="This note is locked. Enter password below to unlock."
                                     >
-                                        <Lock size={15} />
+                                        {noteFormat === 'markdown' ? <Type size={14} /> : <Hash size={14} />}
+                                        <span>{noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}</span>
                                     </button>
-                                ) : (
-                                    <>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            setShowOverflowMenu(false);
+                                            handleOpenSearch();
+                                        }}
+                                    >
+                                        <Search size={14} />
+                                        <span>Find &amp; Replace</span>
+                                        <span className="editor-menu-shortcut">Ctrl+F</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            handleCopyMarkdown();
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        {copiedMarkdown ? <Check size={14} style={{ color: 'var(--success)' }} /> : <ClipboardCopy size={14} />}
+                                        <span>{copiedMarkdown ? 'Copied Markdown' : 'Copy Markdown'}</span>
+                                    </button>
+                                    <div className="dropdown-divider" />
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            onDownload?.(activeNote, noteFormat === 'markdown' ? 'md' : 'txt');
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        <Download size={14} />
+                                        <span>Export {noteFormat === 'markdown' ? '.md' : '.txt'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            handleExportHtml();
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        <FileCode size={14} />
+                                        <span>Export .html</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            onPrint?.();
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        <Printer size={14} />
+                                        <span>Print Note</span>
+                                    </button>
+                                    {isMobile && (
                                         <button
-                                            className="icon-btn"
-                                            onClick={() => onLockSession && onLockSession(activeNote.id)}
-                                            title="Lock Session (encrypt and close note)"
-                                        >
-                                            <Unlock size={15} style={{ color: 'var(--success)' }} />
-                                        </button>
-                                        <button
-                                            className="icon-btn"
-                                            onClick={() => onPermanentlyUnlockNote && onPermanentlyUnlockNote(activeNote.id)}
-                                            title="Remove Protection (permanently decrypt note)"
-                                        >
-                                            <ShieldCheck size={15} style={{ color: 'var(--primary-color)' }} />
-                                        </button>
-                                    </>
-                                )
-                            ) : (
-                                <button
-                                    className="icon-btn"
-                                    onClick={onLockNote}
-                                    title="Lock Note (encrypt with password)"
-                                >
-                                    <Unlock size={15} />
-                                </button>
-                            )}
-                            <button
-                                className={`icon-btn ${showTOC ? 'active' : ''}`}
-                                onClick={() => setShowTOC(prev => !prev)}
-                                title="Table of Contents"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <List size={15} />
-                            </button>
-                            <button
-                                className={`icon-btn ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
-                                onClick={() => handleTogglePanelTab('backlinks')}
-                                title="Backlinks"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Link size={15} />
-                            </button>
-                            <button
-                                className={`icon-btn ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
-                                onClick={() => handleTogglePanelTab('history')}
-                                title="Version History"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Clock size={15} />
-                            </button>
-                            <button
-                                className="icon-btn"
-                                onClick={() => onDuplicate && onDuplicate(activeNote)}
-                                title="Duplicate Note"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Copy size={15} />
-                            </button>
-                            <button
-                                className="icon-btn"
-                                onClick={onPrint}
-                                title="Print Note"
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                <Printer size={15} />
-                            </button>
-                            <button
-                                className={`icon-btn ${focusMode ? 'active' : ''}`}
-                                onClick={onToggleFocusMode}
-                                title={focusMode ? 'Exit Focus Mode' : 'Focus Mode'}
-                                disabled={isLockedAndNotUnlocked}
-                            >
-                                {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-                            </button>
-                        </>
-                    ) : (
-                        <div style={{ position: 'relative' }}>
-                            <button
-                                className={`icon-btn ${showMobileActions ? 'active' : ''}`}
-                                onClick={() => setShowMobileActions(prev => !prev)}
-                                title="Note Actions"
-                                aria-label="Note Actions"
-                            >
-                                <MoreVertical size={16} />
-                            </button>
-                            {showMobileActions && (
-                                <>
-                                    <div className="dropdown-backdrop" onClick={() => setShowMobileActions(false)} />
-                                    <div className="dropdown-menu" style={{ minWidth: '198px' }}>
-                                        <button
-                                            className="dropdown-item"
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                handleCopyMarkdown();
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            {copiedMarkdown ? <Check size={14} style={{ color: 'var(--success)' }} /> : <ClipboardCopy size={14} />}
-                                            <span>{copiedMarkdown ? 'Copied Markdown' : 'Copy Markdown'}</span>
-                                        </button>
-                                        <button
-                                            className="dropdown-item"
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                toggleFormat();
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            {noteFormat === 'markdown' ? <Type size={14} /> : <Hash size={14} />}
-                                            <span>{noteFormat === 'markdown' ? 'Switch to Plain Text' : 'Switch to Markdown'}</span>
-                                        </button>
-                                        <button
-                                            className={`dropdown-item ${showTOC ? 'active' : ''}`}
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                setShowTOC(prev => !prev);
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <List size={14} />
-                                            <span>Table of Contents</span>
-                                        </button>
-                                        <button
-                                            className={`dropdown-item ${showBottomPanel && bottomPanelTab === 'backlinks' ? 'active' : ''}`}
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                handleTogglePanelTab('backlinks');
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <Link size={14} />
-                                            <span>Backlinks ({backlinks.length})</span>
-                                        </button>
-                                        <button
-                                            className={`dropdown-item ${showBottomPanel && bottomPanelTab === 'history' ? 'active' : ''}`}
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                handleTogglePanelTab('history');
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <Clock size={14} />
-                                            <span>History ({historySnapshots.length})</span>
-                                        </button>
-                                        <div className="dropdown-divider" />
-                                        <button
+                                            type="button"
+                                            role="menuitem"
                                             className="dropdown-item"
                                             disabled={isLockedAndNotUnlocked}
                                             onClick={() => {
                                                 onShare?.();
-                                                setShowMobileActions(false);
+                                                setShowOverflowMenu(false);
                                             }}
                                         >
                                             <Share2 size={14} />
                                             <span>Share Note</span>
                                         </button>
-                                        <button
-                                            className="dropdown-item"
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                onDownload?.(activeNote, noteFormat === 'markdown' ? 'md' : 'txt');
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <Download size={14} />
-                                            <span>Download {noteFormat === 'markdown' ? '.md' : '.txt'}</span>
-                                        </button>
-                                        <button
-                                            className="dropdown-item"
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                onDuplicate && onDuplicate(activeNote);
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <Copy size={14} />
-                                            <span>Duplicate Note</span>
-                                        </button>
-                                        <button
-                                            className="dropdown-item"
-                                            disabled={isLockedAndNotUnlocked}
-                                            onClick={() => {
-                                                onPrint?.();
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <Printer size={14} />
-                                            <span>Print Note</span>
-                                        </button>
-                                        <button
-                                            className="dropdown-item"
-                                            onClick={() => {
-                                                onOpenShortcuts?.();
-                                                setShowMobileActions(false);
-                                            }}
-                                        >
-                                            <HelpCircle size={14} />
-                                            <span>Shortcuts</span>
-                                        </button>
-                                        <div className="dropdown-divider" />
-                                        {isLocked ? (
-                                            isLockedAndNotUnlocked ? (
-                                                <button
-                                                    className="dropdown-item"
-                                                    onClick={() => {
-                                                        setShowMobileActions(false);
-                                                        const pwdInput = document.querySelector('input[name="password"]');
-                                                        if (pwdInput) pwdInput.focus();
-                                                    }}
-                                                >
-                                                    <Lock size={14} />
-                                                    <span>Unlock Note</span>
-                                                </button>
-                                            ) : (
-                                                <>
-                                                    <button
-                                                        className="dropdown-item"
-                                                        onClick={() => {
-                                                            onLockSession && onLockSession(activeNote.id);
-                                                            setShowMobileActions(false);
-                                                        }}
-                                                    >
-                                                        <Lock size={14} />
-                                                        <span>Lock Session</span>
-                                                    </button>
-                                                    <button
-                                                        className="dropdown-item"
-                                                        onClick={() => {
-                                                            onPermanentlyUnlockNote && onPermanentlyUnlockNote(activeNote.id);
-                                                            setShowMobileActions(false);
-                                                        }}
-                                                    >
-                                                        <ShieldCheck size={14} />
-                                                        <span>Remove Password</span>
-                                                    </button>
-                                                </>
-                                            )
-                                        ) : (
+                                    )}
+                                    <div className="dropdown-divider" />
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            onDuplicate?.(activeNote);
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        <Copy size={14} />
+                                        <span>Duplicate Note</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={`dropdown-item ${showLineNumbers ? 'active' : ''}`}
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            toggleLineNumbers();
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        <ListOrdered size={14} />
+                                        <span>Line Numbers</span>
+                                        {showLineNumbers && <Check size={13} style={{ marginLeft: 'auto' }} />}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={`dropdown-item ${focusMode ? 'active' : ''}`}
+                                        disabled={isLockedAndNotUnlocked}
+                                        onClick={() => {
+                                            onToggleFocusMode?.();
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                                        <span>{focusMode ? 'Exit Focus Mode' : 'Focus Mode'}</span>
+                                    </button>
+                                    <div className="dropdown-divider" />
+                                    {isLocked ? (
+                                        isLockedAndNotUnlocked ? (
                                             <button
+                                                type="button"
+                                                role="menuitem"
                                                 className="dropdown-item"
                                                 onClick={() => {
-                                                    onLockNote?.();
-                                                    setShowMobileActions(false);
+                                                    setShowOverflowMenu(false);
+                                                    const pwdInput = document.querySelector('input[name="password"]');
+                                                    if (pwdInput) pwdInput.focus();
                                                 }}
                                             >
                                                 <Lock size={14} />
-                                                <span>Lock with Password</span>
+                                                <span>Unlock Note</span>
                                             </button>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
+                                        ) : (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    className="dropdown-item"
+                                                    onClick={() => {
+                                                        onLockSession?.(activeNote.id);
+                                                        setShowOverflowMenu(false);
+                                                    }}
+                                                >
+                                                    <Lock size={14} />
+                                                    <span>Lock Session</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    className="dropdown-item"
+                                                    onClick={() => {
+                                                        onPermanentlyUnlockNote?.(activeNote.id);
+                                                        setShowOverflowMenu(false);
+                                                    }}
+                                                >
+                                                    <ShieldCheck size={14} />
+                                                    <span>Remove Protection</span>
+                                                </button>
+                                            </>
+                                        )
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            className="dropdown-item"
+                                            onClick={() => {
+                                                onLockNote?.();
+                                                setShowOverflowMenu(false);
+                                            }}
+                                        >
+                                            <Unlock size={14} />
+                                            <span>Lock with Password</span>
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="dropdown-item"
+                                        onClick={() => {
+                                            onOpenShortcuts?.();
+                                            setShowOverflowMenu(false);
+                                        }}
+                                    >
+                                        <HelpCircle size={14} />
+                                        <span>Keyboard Shortcuts</span>
+                                    </button>
+                                    {onDeleteNote && (
+                                        <>
+                                            <div className="dropdown-divider" />
+                                            <button
+                                                type="button"
+                                                role="menuitem"
+                                                className="dropdown-item danger"
+                                                onClick={() => {
+                                                    setShowOverflowMenu(false);
+                                                    onDeleteNote(activeNote.id);
+                                                }}
+                                            >
+                                                <Trash2 size={14} />
+                                                <span>{activeNoteDeletedAt ? 'Delete Permanently' : 'Delete Note'}</span>
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            </>
+                        )}
+                    </div>
                 </div>
             </div>
 
             {noteFormat === 'markdown' && showEditor && !isLockedAndNotUnlocked && (
-                <div className="formatting-toolbar">
-                    <button className="icon-btn" onClick={handleBold} title="Bold (Ctrl+B)">
+                <div className="formatting-toolbar editor-fmt-bar">
+                    <button type="button" className="icon-btn" onClick={handleBold} title="Bold (Ctrl+B)" aria-label="Bold">
                         <Bold size={14} />
                     </button>
-                    <button className="icon-btn" onClick={handleItalic} title="Italic (Ctrl+I)">
+                    <button type="button" className="icon-btn" onClick={handleItalic} title="Italic (Ctrl+I)" aria-label="Italic">
                         <Italic size={14} />
                     </button>
-                    <button className="icon-btn" onClick={handleStrikethrough} title="Strikethrough (Ctrl+Shift+S)">
+                    <button type="button" className="icon-btn" onClick={handleStrikethrough} title="Strikethrough (Ctrl+Shift+S)" aria-label="Strikethrough">
                         <Strikethrough size={14} />
                     </button>
                     <div className="toolbar-divider" />
-                    <button className="icon-btn" onClick={handleHeading} title="Heading (Ctrl+H)">
+                    <button type="button" className="icon-btn" onClick={handleHeading} title="Heading (Ctrl+H)" aria-label="Heading">
                         <Heading2 size={14} />
                     </button>
-                    <button className="icon-btn" onClick={handleQuote} title="Quote (Ctrl+Shift+Q)">
+                    <button type="button" className="icon-btn" onClick={handleQuote} title="Quote (Ctrl+Shift+Q)" aria-label="Quote">
                         <Quote size={14} />
                     </button>
-                    <button className="icon-btn" onClick={handleList} title="List (Ctrl+Shift+L)">
+                    <button type="button" className="icon-btn" onClick={handleList} title="List (Ctrl+Shift+L)" aria-label="List">
                         <List size={14} />
                     </button>
                     <div className="toolbar-divider" />
-                    <button className="icon-btn" onClick={handleLink} title="Link (Ctrl+K)">
+                    <button type="button" className="icon-btn" onClick={handleLink} title="Link (Ctrl+K)" aria-label="Link">
                         <Link size={14} />
                     </button>
-                    <button className="icon-btn" onClick={handleInsertImageClick} title="Insert Image">
+                    <button type="button" className="icon-btn" onClick={handleInsertImageClick} title="Insert Image" aria-label="Insert Image">
                         <Image size={14} />
                     </button>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                         <button
+                            type="button"
                             className={`icon-btn ${showTablePicker ? 'active' : ''}`}
                             onClick={() => setShowTablePicker(prev => !prev)}
                             title="Insert Table"
+                            aria-label="Insert Table"
                         >
                             <Table size={14} />
                         </button>
@@ -1742,11 +1651,37 @@ const Editor = ({
                             </>
                         )}
                     </div>
-                    <button className="icon-btn" onClick={handleCode} title="Inline Code (Ctrl+`)">
+                    <button type="button" className="icon-btn" onClick={handleCode} title="Inline Code (Ctrl+`)" aria-label="Inline Code">
                         <Code size={14} />
                     </button>
-                    <button className="icon-btn" onClick={handleCodeBlock} title="Code Block (Ctrl+Shift+C)">
+                    <button type="button" className="icon-btn" onClick={handleCodeBlock} title="Code Block (Ctrl+Shift+C)" aria-label="Code Block">
                         <Code2 size={14} />
+                    </button>
+
+                    <div className="editor-fmt-spacer" />
+
+                    {isSplit && isNarrowViewport && sidebarVisible && !isMobile && (
+                        <button
+                            type="button"
+                            className="editor-split-hint-btn"
+                            onClick={() => (onCollapseSidebar ? onCollapseSidebar() : onToggleSidebar?.())}
+                            title="Collapse sidebar for more split-view width"
+                        >
+                            <PanelLeftClose size={12} />
+                            <span>More room</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        className="editor-fmt-find-btn"
+                        onClick={handleOpenSearch}
+                        title="Find and Replace (Ctrl+F)"
+                        aria-label="Find and Replace"
+                    >
+                        <Search size={13} />
+                        <span className="editor-fmt-find-label">Find</span>
+                        <span className="editor-fmt-find-kbd">Ctrl+F</span>
                     </button>
                 </div>
             )}
@@ -1841,29 +1776,15 @@ const Editor = ({
                 </div>
             )}
 
-            {!isLockedAndNotUnlocked && (
-                <div className="tag-bar">
-                    <button
-                        className={`icon-btn ${showTagInput ? 'active' : ''}`}
-                        onClick={() => {
-                            if (activeNote.deletedAt) return;
-                            setShowTagInput(prev => !prev);
-                            if (!showTagInput) {
-                                setTimeout(() => tagInputRef.current?.focus(), 50);
-                            }
-                        }}
-                        title="Tags"
-                        style={{ flexShrink: 0 }}
-                        disabled={!!activeNote.deletedAt}
-                    >
-                        <Tag size={12} />
-                    </button>
+            {!isLockedAndNotUnlocked && noteTags.length > 0 && (
+                <div className="editor-compact-tags" aria-label="Note tags">
                     {noteTags.map((tag) => (
-                        <span key={tag} className="tag-chip" style={{ '--tag-color': getTagColor(tag) }}>
-                            {tag}
+                        <span key={tag} className="editor-compact-tag-chip" style={{ '--tag-color': getTagColor(tag) }}>
+                            #{tag}
                             {!activeNote.deletedAt && (
                                 <button
-                                    className="tag-remove"
+                                    type="button"
+                                    className="editor-compact-tag-remove"
                                     onClick={() => removeTag(tag)}
                                     aria-label={`Remove tag ${tag}`}
                                 >
@@ -1872,40 +1793,14 @@ const Editor = ({
                             )}
                         </span>
                     ))}
-                    {showTagInput && (
-                        <input
-                            ref={tagInputRef}
-                            type="text"
-                            className="tag-input"
-                            placeholder="Add tag..."
-                            value={tagInput}
-                            onChange={(e) => setTagInput(e.target.value)}
-                            onKeyDown={handleTagKeyDown}
-                            onBlur={() => {
-                                if (tagInput.trim()) addTag(tagInput);
-                                setShowTagInput(false);
-                            }}
-                            maxLength={24}
-                        />
-                    )}
-                    {!showTagInput && noteTags.length === 0 && !activeNote.deletedAt && (
-                        <span
-                            style={{ fontSize: '0.75rem', color: 'var(--text-muted)', cursor: 'pointer' }}
-                            onClick={() => {
-                                setShowTagInput(true);
-                                setTimeout(() => tagInputRef.current?.focus(), 50);
-                            }}
-                        >
-                            Add tags...
-                        </span>
-                    )}
                 </div>
             )}
 
-            <div
-                ref={splitContainerRef}
-                className={`editor-preview-container${isResizing ? ' is-resizing' : ''}${isLockedAndNotUnlocked ? ' is-locked' : ''}`}
-            >
+            <div className="editor-workspace-row">
+                <div
+                    ref={splitContainerRef}
+                    className={`editor-preview-container${isResizing ? ' is-resizing' : ''}${isLockedAndNotUnlocked ? ' is-locked' : ''}`}
+                >
                 {isLockedAndNotUnlocked ? (
                     <div
                         className={`lock-overlay ${shake ? 'shake' : ''}`}
@@ -1984,6 +1879,7 @@ const Editor = ({
                     <>
                         {showEditor && (
                             <div
+                                ref={editorPaneRef}
                                 className="editor-pane"
                                 style={{ width: isSplit ? `${splitRatio}%` : '100%' }}
                             >
@@ -1996,14 +1892,15 @@ const Editor = ({
                                         <span className="pane-header-meta">{Math.round(splitRatio)}%</span>
                                     </div>
                                 )}
-                                <textarea
-                                    ref={textareaRef}
+                                <CodeEditor
+                                    ref={editorRef}
+                                    noteId={activeNoteId}
                                     value={noteContent}
                                     onChange={handleContentChange}
                                     onKeyDown={(e) => {
-                                        if (handleSlashKeyDown(e)) return;
-                                        if (handleWikiKeyDown(e)) return;
-                                        handleTextareaTab(e);
+                                        if (handleSlashKeyDown(e)) return true;
+                                        if (handleWikiKeyDown(e)) return true;
+                                        return false;
                                     }}
                                     onPaste={handlePaste}
                                     onDragOver={(e) => {
@@ -2017,9 +1914,12 @@ const Editor = ({
                                     }}
                                     onDrop={handleDrop}
                                     onScroll={handleEditorScroll}
+                                    theme={theme}
+                                    format={noteFormat}
+                                    lineNumbers={showLineNumbers}
+                                    spellcheck={noteFormat === 'text'}
                                     placeholder={noteFormat === 'markdown' ? 'Type your markdown here... (try "/" for commands)' : 'Type your text here...'}
                                     readOnly={!!activeNote.deletedAt}
-                                    spellCheck
                                 />
                                 {isDragging && (
                                     <div className="editor-drop-overlay">
@@ -2033,14 +1933,15 @@ const Editor = ({
                                         className="slash-menu"
                                         style={{
                                             position: 'absolute',
-                                            top: isSplit ? '66px' : '52px',
-                                            left: isMobile ? '12px' : '24px',
+                                            top: `${slashMenu.coords?.top ?? (isSplit ? 66 : 52)}px`,
+                                            left: `${slashMenu.coords?.left ?? (isMobile ? 12 : 24)}px`,
                                             maxWidth: 'calc(100% - 24px)',
                                         }}
                                     >
                                         <div className="slash-menu-header">Commands</div>
                                         {filteredSlashCommands.map((cmd, i) => (
                                             <button
+                                                type="button"
                                                 key={cmd.id}
                                                 className={`slash-menu-item ${i === slashMenu.index ? 'active' : ''}`}
                                                 onMouseDown={(e) => {
@@ -2064,14 +1965,15 @@ const Editor = ({
                                         className="slash-menu"
                                         style={{
                                             position: 'absolute',
-                                            top: isSplit ? '66px' : '52px',
-                                            left: isMobile ? '12px' : '24px',
+                                            top: `${wikiMenu.coords?.top ?? (isSplit ? 66 : 52)}px`,
+                                            left: `${wikiMenu.coords?.left ?? (isMobile ? 12 : 24)}px`,
                                             maxWidth: 'calc(100% - 24px)',
                                         }}
                                     >
                                         <div className="slash-menu-header">Link Note</div>
                                         {filteredWikiNotes.map((opt, i) => (
                                             <button
+                                                type="button"
                                                 key={opt.id}
                                                 className={`slash-menu-item ${i === wikiMenu.index ? 'active' : ''}`}
                                                 onMouseDown={(e) => {
@@ -2133,6 +2035,7 @@ const Editor = ({
                                             theme={theme}
                                             notes={notes}
                                             onNavigateToNote={onNavigateToNote}
+                                            onResolveNote={onResolveNote}
                                             onToggleCheckbox={handleToggleCheckbox}
                                             interactiveCheckboxes={!activeNote.deletedAt}
                                             onImageClick={handleImageClick}
@@ -2141,181 +2044,255 @@ const Editor = ({
                                 </div>
                             </div>
                         )}
-
-                        {showTOC && (
-                            <>
-                                <div className="toc-backdrop" onClick={() => setShowTOC(false)} />
-                                <div className="toc-panel">
-                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
-                                        <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                            Table of Contents
-                                        </span>
-                                        <button className="icon-btn" onClick={() => setShowTOC(false)} aria-label="Close Table of Contents">
-                                            <X size={14} />
-                                        </button>
-                                    </div>
-                                    <div style={{ flex: 1, overflowY: 'auto', padding: '10px 12px' }}>
-                                        {tocHeadings.length === 0 ? (
-                                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                                                No headings found
-                                            </div>
-                                        ) : (
-                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                                {tocHeadings.map((h) => (
-                                                    <button
-                                                        key={h.id}
-                                                        type="button"
-                                                        onClick={() => {
-                                                            handleTOCClick(h);
-                                                            if (isMobile) setShowTOC(false);
-                                                        }}
-                                                        style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
-                                                        className={`toc-item-btn${activeHeadingId === h.id ? ' active' : ''}`}
-                                                        title={h.title}
-                                                    >
-                                                        {h.title}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            </>
-                        )}
                     </>
                 )}
             </div>
 
-            {showBottomPanel && (
-                <div className="bottom-drawer-panel">
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
-                        <div style={{ display: 'flex', gap: '16px' }}>
-                            <button
-                                type="button"
-                                onClick={() => setBottomPanelTab('backlinks')}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    borderBottom: bottomPanelTab === 'backlinks' ? '2px solid var(--primary-color)' : '2px solid transparent',
-                                    color: bottomPanelTab === 'backlinks' ? 'var(--text-primary)' : 'var(--text-muted)',
-                                    padding: '6px 0',
-                                    fontSize: '0.85rem',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                }}
-                            >
-                                <Link size={12} />
-                                Backlinks ({backlinks.length})
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setBottomPanelTab('history')}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    borderBottom: bottomPanelTab === 'history' ? '2px solid var(--primary-color)' : '2px solid transparent',
-                                    color: bottomPanelTab === 'history' ? 'var(--text-primary)' : 'var(--text-muted)',
-                                    padding: '6px 0',
-                                    fontSize: '0.85rem',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                }}
-                            >
-                                <Clock size={12} />
-                                History ({historySnapshots.length})
-                            </button>
-                        </div>
-                        <button
-                            className="icon-btn"
-                            onClick={() => setShowBottomPanel(false)}
-                            style={{ padding: '2px', minWidth: '26px', minHeight: '26px' }}
-                            title="Close Panel"
-                            aria-label="Close Panel"
-                        >
-                            <X size={14} />
-                        </button>
-                    </div>
-
-                    <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px' }}>
-                        {bottomPanelTab === 'backlinks' ? (
-                            backlinks.length === 0 ? (
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                                    No other notes link to this note.
-                                </div>
-                            ) : (
-                                <div className="backlink-grid">
-                                    {backlinks.map((link) => (
-                                        <div
-                                            key={link.id}
-                                            onClick={() => onNavigateToNote?.(link.id)}
-                                            style={{
-                                                padding: '10px 12px',
-                                                borderRadius: '6px',
-                                                background: 'var(--bg-card)',
-                                                border: '1px solid var(--border-subtle)',
-                                                cursor: 'pointer',
-                                            }}
-                                            className="backlink-card"
-                                        >
-                                            <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '4px', color: 'var(--text-primary)' }}>
-                                                {link.title}
-                                            </div>
-                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.4 }}>
-                                                {renderBacklinkSnippet(link.content, activeNote.title)}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )
-                        ) : historySnapshots.length === 0 ? (
-                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                                No version history snapshots available yet. Snapshots are auto-saved every 5 minutes when changes occur.
-                            </div>
-                        ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: '8px' }}>
-                                {historySnapshots.map((snapshot) => (
-                                    <div
-                                        key={snapshot.id}
-                                        style={{
-                                            padding: '10px 16px',
-                                            borderRadius: '6px',
-                                            background: 'var(--bg-card)',
-                                            border: '1px solid var(--border-subtle)',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            gap: '12px',
-                                        }}
+                {showInspector && !isLockedAndNotUnlocked && (
+                    <>
+                        <div className="inspector-backdrop" onClick={() => setShowInspector(false)} />
+                        <aside className="inspector-panel" aria-label="Note Inspector">
+                            <div className="inspector-header">
+                                <div className="inspector-tabs" role="tablist" aria-label="Inspector sections">
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={inspectorTab === 'outline'}
+                                        className={`inspector-tab ${inspectorTab === 'outline' ? 'active' : ''}`}
+                                        onClick={() => setInspectorTab('outline')}
                                     >
-                                        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                {snapshot.title}
-                                            </span>
-                                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                                Saved on: {new Date(snapshot.timestamp).toLocaleString()}
-                                            </span>
-                                        </div>
-                                        <button
-                                            className="btn-secondary"
-                                            onClick={() => handleCompareHistory(snapshot)}
-                                            style={{ fontSize: '0.8rem', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', flexShrink: 0 }}
-                                        >
-                                            <Eye size={12} />
-                                            Compare
-                                        </button>
-                                    </div>
-                                ))}
+                                        <span>Outline</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={inspectorTab === 'links'}
+                                        className={`inspector-tab ${inspectorTab === 'links' ? 'active' : ''}`}
+                                        onClick={() => setInspectorTab('links')}
+                                    >
+                                        <span>Links</span>
+                                        {backlinks.length > 0 && (
+                                            <span className="inspector-tab-count">{backlinks.length}</span>
+                                        )}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={inspectorTab === 'info'}
+                                        className={`inspector-tab ${inspectorTab === 'info' ? 'active' : ''}`}
+                                        onClick={() => setInspectorTab('info')}
+                                    >
+                                        <span>Info</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={inspectorTab === 'history'}
+                                        className={`inspector-tab ${inspectorTab === 'history' ? 'active' : ''}`}
+                                        onClick={() => setInspectorTab('history')}
+                                    >
+                                        <span>History</span>
+                                        {historySnapshots.length > 0 && (
+                                            <span className="inspector-tab-count">{historySnapshots.length}</span>
+                                        )}
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="icon-btn inspector-close-btn"
+                                    onClick={() => setShowInspector(false)}
+                                    aria-label="Close Inspector"
+                                    title="Close Inspector"
+                                >
+                                    <X size={14} />
+                                </button>
                             </div>
-                        )}
-                    </div>
-                </div>
-            )}
+
+                            <div className="inspector-body" role="tabpanel">
+                                {inspectorTab === 'outline' && (
+                                    tocHeadings.length === 0 ? (
+                                        <div className="inspector-empty">
+                                            Add Markdown headings (<code>#</code>, <code>##</code>, <code>###</code>) to generate a live outline.
+                                        </div>
+                                    ) : (
+                                        <div className="inspector-toc-list">
+                                            {tocHeadings.map((h) => (
+                                                <button
+                                                    key={h.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        handleTOCClick(h);
+                                                        if (isMobile) setShowInspector(false);
+                                                    }}
+                                                    style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
+                                                    className={`inspector-toc-btn${activeHeadingId === h.id ? ' active' : ''}`}
+                                                    title={h.title}
+                                                >
+                                                    {h.title}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )
+                                )}
+
+                                {inspectorTab === 'links' && (
+                                    backlinks.length === 0 ? (
+                                        <div className="inspector-empty">
+                                            No other notes link to this note yet. Use <code>[[{activeNote.title || 'Note Title'}]]</code> in another note to connect it.
+                                        </div>
+                                    ) : (
+                                        backlinks.map((link) => (
+                                            <button
+                                                key={link.id}
+                                                type="button"
+                                                className="inspector-card"
+                                                onClick={() => onNavigateToNote?.(link.id)}
+                                            >
+                                                <span className="inspector-card-title">{link.title}</span>
+                                                <span className="inspector-card-snippet">
+                                                    {renderBacklinkSnippet(link.content, activeNote.title)}
+                                                </span>
+                                            </button>
+                                        ))
+                                    )
+                                )}
+
+                                {inspectorTab === 'info' && (
+                                    <>
+                                        <div className="inspector-section">
+                                            <div className="inspector-section-label">
+                                                <Tag size={11} />
+                                                <span>Tags</span>
+                                            </div>
+                                            {noteTags.length > 0 && (
+                                                <div className="inspector-tags-wrap">
+                                                    {noteTags.map((tag) => (
+                                                        <span
+                                                            key={tag}
+                                                            className="editor-compact-tag-chip"
+                                                            style={{ '--tag-color': getTagColor(tag) }}
+                                                        >
+                                                            #{tag}
+                                                            {!activeNote.deletedAt && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="editor-compact-tag-remove"
+                                                                    onClick={() => removeTag(tag)}
+                                                                    aria-label={`Remove tag ${tag}`}
+                                                                >
+                                                                    <X size={10} />
+                                                                </button>
+                                                            )}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {!activeNote.deletedAt && (
+                                                <input
+                                                    type="text"
+                                                    className="inspector-tag-input"
+                                                    placeholder="Add tag and press Enter..."
+                                                    value={tagInput}
+                                                    onChange={(e) => setTagInput(e.target.value)}
+                                                    onKeyDown={handleTagKeyDown}
+                                                    onBlur={() => {
+                                                        if (tagInput.trim()) addTag(tagInput);
+                                                    }}
+                                                    maxLength={24}
+                                                    aria-label="Add tag"
+                                                />
+                                            )}
+                                        </div>
+
+                                        <div className="inspector-section">
+                                            <div className="inspector-section-label">
+                                                <Info size={11} />
+                                                <span>Statistics</span>
+                                            </div>
+                                            <div className="inspector-stats-grid">
+                                                <div className="inspector-stat-tile">
+                                                    <span className="inspector-stat-value">{wordCount.toLocaleString()}</span>
+                                                    <span className="inspector-stat-label">Words</span>
+                                                </div>
+                                                <div className="inspector-stat-tile">
+                                                    <span className="inspector-stat-value">{charCount.toLocaleString()}</span>
+                                                    <span className="inspector-stat-label">Characters</span>
+                                                </div>
+                                                <div className="inspector-stat-tile">
+                                                    <span className="inspector-stat-value">{lineCount.toLocaleString()}</span>
+                                                    <span className="inspector-stat-label">Lines</span>
+                                                </div>
+                                                <div className="inspector-stat-tile">
+                                                    <span className="inspector-stat-value">{readingTime}</span>
+                                                    <span className="inspector-stat-label">Read time</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="inspector-section">
+                                            <div className="inspector-section-label">
+                                                <FileText size={11} />
+                                                <span>Details</span>
+                                            </div>
+                                            <div className="inspector-meta-row">
+                                                <span className="inspector-meta-label">Format</span>
+                                                <span className="inspector-meta-value">
+                                                    {noteFormat === 'markdown' ? 'Markdown' : 'Plain Text'}
+                                                </span>
+                                            </div>
+                                            <div className="inspector-meta-row">
+                                                <span className="inspector-meta-label">Created</span>
+                                                <span className="inspector-meta-value">
+                                                    {activeNote.createdAt ? new Date(activeNote.createdAt).toLocaleDateString() : 'Unknown'}
+                                                </span>
+                                            </div>
+                                            <div className="inspector-meta-row">
+                                                <span className="inspector-meta-label">Updated</span>
+                                                <span className="inspector-meta-value">
+                                                    {activeNote.updatedAt ? new Date(activeNote.updatedAt).toLocaleString() : 'Unknown'}
+                                                </span>
+                                            </div>
+                                            <div className="inspector-meta-row">
+                                                <span className="inspector-meta-label">Protection</span>
+                                                <span className={`inspector-status-badge${isLocked ? ' encrypted' : ''}`}>
+                                                    {isLocked ? <Lock size={10} /> : <Unlock size={10} />}
+                                                    <span>{isLocked ? 'Encrypted' : 'Standard'}</span>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+
+                                {inspectorTab === 'history' && (
+                                    historySnapshots.length === 0 ? (
+                                        <div className="inspector-empty">
+                                            No version snapshots yet. Snapshots are saved automatically every 5 minutes when edits occur.
+                                        </div>
+                                    ) : (
+                                        historySnapshots.map((snapshot) => (
+                                            <div key={snapshot.id} className="inspector-card" style={{ cursor: 'default' }}>
+                                                <span className="inspector-card-title">{snapshot.title}</span>
+                                                <span className="inspector-card-meta">
+                                                    <Clock size={10} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />
+                                                    {new Date(snapshot.timestamp).toLocaleString()}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    className="inspector-card-action"
+                                                    onClick={() => handleCompareHistory(snapshot)}
+                                                >
+                                                    <Eye size={12} />
+                                                    <span>Compare &amp; Restore</span>
+                                                </button>
+                                            </div>
+                                        ))
+                                    )
+                                )}
+                            </div>
+                        </aside>
+                    </>
+                )}
+            </div>
 
             {isCompareModalOpen && compareSnapshot && (
                 <div
