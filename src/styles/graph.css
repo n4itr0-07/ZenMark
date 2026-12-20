@@ -1,5 +1,6 @@
 /* Knowledge Graph View */
 .graph-view {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -469,7 +470,7 @@
     color: var(--primary-contrast);
 }
 
-@media (max-width: 768px) {
+@container (max-width: 768px) {
     .graph-header {
         padding: 8px 12px;
         gap: 8px;
@@ -505,7 +506,7 @@
     }
 }
 
-@media (max-width: 480px) {
+@container (max-width: 480px) {
     .graph-stats {
         display: none;
     }

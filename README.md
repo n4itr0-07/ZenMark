@@ -47,12 +47,28 @@
   </thead>
   <tbody>
     <tr>
+      <td><strong>Task planning</strong></td>
+      <td>Set deadlines and high priority in Quick capture or on the task board. Use the pencil to edit a task in its source note. The calendar’s Agenda view shows open tasks by day. In Markdown, use trailing markers like <code>- [ ] Read chapter @due(2027-04-06) @high</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Search</strong></td>
+      <td>Open search with Ctrl+P and bookmark a query to save it in this browser. Combine words, quoted phrases, <code>title:</code>, <code>tag:</code>, <code>is:pinned</code>, <code>is:locked</code>, <code>has:tasks</code>, <code>is:overdue</code>, and edit dates such as <code>after:2026-01-01</code> or <code>before:2027-01-01</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Focus timer</strong></td>
+      <td>Start a timer from Home or the editor status bar. Choose a 25 or 50 minute writing session, a 5 minute break, or a custom duration. The timer survives navigation and reloads in the same tab.</td>
+    </tr>
+    <tr>
+      <td><strong>Home</strong></td>
+      <td>Save a Markdown note or a checklist with Quick capture (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>). In Tasks mode each line becomes a task. Choose any calendar date to open or create a daily note, or use <kbd>Alt</kbd>+<kbd>D</kbd> for today. Check off tasks from Home to update the original notes.</td>
+    </tr>
+    <tr>
       <td><img src="./.github/assets/icon-markdown.svg" width="16" height="16" align="absmiddle" /> <strong>Editor &amp; Rendering</strong></td>
       <td>Edit, scroll-synced Split, and Preview modes with GitHub Flavored Markdown (<code>remark-gfm</code>), KaTeX math (<code>remark-math</code> / <code>rehype-katex</code>), Mermaid diagrams, Prism code highlighting with one-click copy, slash (<code>/</code>) command menu, image paste/drop compression to WebP, 8x8 table picker, Table of Contents panel, and Focus mode.</td>
     </tr>
     <tr>
       <td><img src="./.github/assets/icon-folder.svg" width="16" height="16" align="absmiddle" /> <strong>Organization</strong></td>
-      <td>Nested folders with drag-and-drop reordering, pinned notes, color-coded tags and tag filter chips, <code>[[wiki-links]]</code> with a Backlinks drawer, interactive checklist tracking in the sidebar <strong>Tasks</strong> tab and preview pane, and a 30-day auto-purged Trash.</td>
+      <td>Nested folders with drag-and-drop reordering, pinned notes, color-coded tags and tag filter chips, <code>[[wiki-links]]</code> with a Backlinks drawer, interactive checklist tracking in the sidebar <strong>Checklist</strong> tab and preview pane, and a 30-day auto-purged Trash.</td>
     </tr>
     <tr>
       <td><img src="./.github/assets/icon-storage.svg" width="16" height="16" align="absmiddle" /> <strong>Local Persistence</strong></td>
@@ -169,6 +185,7 @@ npm run dev
 Build and lint:
 
 ```bash
+node --test
 npm run lint
 npm run build
 ```
@@ -214,7 +231,7 @@ ZenMark/
 │   │   ├── SharedNoteViewer.jsx# Decryption & read-only viewer for /share links
 │   │   ├── ShortcutsModal.jsx  # Keyboard shortcuts reference modal
 │   │   ├── Sidebar.jsx         # Folder tree, notes, tags, tasks view, trash
-│   │   └── WelcomeScreen.jsx   # Initial workspace screen
+│   │   └── WelcomeScreen.jsx   # Home, Quick capture and daily calendar
 │   ├── lib/
 │   │   ├── crypto.js           # PBKDF2 + AES-256-GCM encryption helpers
 │   │   ├── sharing.js          # PrivateBin v2 client + Base58 key encoding
@@ -243,6 +260,7 @@ ZenMark/
 | **To-Do List** | Prioritized task lists, in-progress and completed sections |
 | **Daily Journal** | Morning intentions, notes, accomplishments, learnings, reflection |
 | **Project Doc** | Overview, objectives, status table, timeline, team table, requirements |
+| **Study Notes** | Key ideas, review checklist, examples, summary and further reading |
 | **Code Snippet** | Language metadata, code/usage blocks, parameter table, return notes |
 
 </details>

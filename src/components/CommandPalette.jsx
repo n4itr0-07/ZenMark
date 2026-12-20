@@ -1,13 +1,12 @@
+import { noteMatcher, SEARCH_FILTERS } from '../lib/search';
+import { getCleanNotePreview } from '../lib/notePreview';
+import { TEMPLATES } from './templates';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
     Search,
+    Bookmark,
     FileText,
     FilePlus2,
-    FileEdit,
-    CheckSquare,
-    BookOpen,
-    FolderOpen,
-    Code,
     Sun,
     Moon,
     Download,
@@ -20,6 +19,17 @@ import {
     CalendarDays,
 } from 'lucide-react';
 
+const SEARCH_KEY = 'zenmark-saved-searches';
+
+function getSavedSearches() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(SEARCH_KEY));
+        return Array.isArray(stored) ? stored.filter(item => typeof item === 'string' && item.trim()) : [];
+    } catch {
+        return [];
+    }
+}
+
 const MAX_DEFAULT_NOTES = 8;
 const MAX_SEARCH_NOTES = 25;
 
@@ -28,106 +38,6 @@ const formatShortDate = (dateStr) => {
     const date = new Date(dateStr);
     if (Number.isNaN(date.getTime())) return '';
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-};
-
-const normalizeHeadingText = (value) => (
-    (value || '')
-        .replace(/^🔒\s*/, '')
-        .replace(/[*_~`]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase()
-);
-
-const getCleanNotePreview = (content, title = '', maxLength = 0) => {
-    if (!content) return '';
-
-    const normalizedTitle = normalizeHeadingText(title);
-    const rawLines = content
-        .replace(/data:image\/[^)\s]+/gi, '')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .split('\n');
-
-    const cleanedLines = [];
-    let inFence = false;
-    let fenceChar = '';
-    let checkedFirstH1 = false;
-
-    for (const rawLine of rawLines) {
-        const trimmed = rawLine.trim();
-
-        const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
-        if (fenceMatch) {
-            const marker = fenceMatch[1][0];
-            if (!inFence) {
-                inFence = true;
-                fenceChar = marker;
-            } else if (marker === fenceChar) {
-                inFence = false;
-                fenceChar = '';
-            }
-            continue;
-        }
-        if (inFence || !trimmed) continue;
-
-        if (/^[-*_]{3,}$/.test(trimmed)) continue;
-
-        if (
-            /^\|.*\|$/.test(trimmed) ||
-            /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(trimmed)
-        ) {
-            continue;
-        }
-
-        let line = trimmed.replace(/^(?:>\s*)+/, '');
-
-        if (/^\[![A-Z]+\]\s*$/i.test(line)) continue;
-        line = line.replace(/^\[![A-Z]+\]\s*/i, '');
-
-        const h1Match = line.match(/^#\s+(.+)$/);
-        if (h1Match) {
-            const h1Text = h1Match[1].replace(/\s+#+\s*$/, '').trim();
-            if (!checkedFirstH1) {
-                checkedFirstH1 = true;
-                if (normalizedTitle && normalizeHeadingText(h1Text) === normalizedTitle) {
-                    continue;
-                }
-            }
-            line = h1Text;
-        } else {
-            line = line.replace(/^#{1,6}\s+(.+?)(?:\s+#+)?$/, '$1');
-        }
-
-        line = line.replace(/^(?:[-*+]|\d+\.)\s+\[[ xX]\]\s*/, '');
-        line = line.replace(/^(?:[-*+]|\d+\.)\s+/, '');
-
-        line = line
-            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-            .replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, '$1')
-            .replace(/\[\[([^\]]+)\]\]/g, '$1')
-            .replace(/`([^`]+)`/g, '$1')
-            .replace(/[*_~]+/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-        if (line) {
-            cleanedLines.push(line);
-            if (!maxLength && cleanedLines.length >= 2) break;
-        }
-    }
-
-    const result = cleanedLines.slice(0, 2).join(' ').trim();
-    if (!result) return '';
-    if (maxLength > 0 && result.length > maxLength) {
-        return `${result.slice(0, maxLength).trimEnd()}...`;
-    }
-    return result;
-};
-
-const getNoteSnippet = (note) => {
-    if (note.locked) return 'Encrypted note';
-    return getCleanNotePreview(note.content, note.title, 72);
 };
 
 const CommandPaletteDialog = ({
@@ -147,6 +57,9 @@ const CommandPaletteDialog = ({
     onOpenDailyNote,
 }) => {
     const [query, setQuery] = useState('');
+    const [saved, setSaved] = useState(getSavedSearches);
+    const [searchError, setSearchError] = useState(false);
+    const bookmarked = saved.includes(query.trim());
     const [activeIndex, setActiveIndex] = useState(0);
     const inputRef = useRef(null);
     const itemRefs = useRef([]);
@@ -161,43 +74,13 @@ const CommandPaletteDialog = ({
             .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
     }, [notes]);
 
-    const templates = useMemo(() => ([
-        {
-            id: 'template-meeting',
-            label: 'Meeting Notes',
-            keywords: 'template create meeting notes agenda',
-            icon: FileEdit,
-            run: () => onCreateNote?.('meeting'),
-        },
-        {
-            id: 'template-todo',
-            label: 'To-Do List',
-            keywords: 'template create todo task checklist',
-            icon: CheckSquare,
-            run: () => onCreateNote?.('todo'),
-        },
-        {
-            id: 'template-journal',
-            label: 'Daily Journal',
-            keywords: 'template create daily journal diary',
-            icon: BookOpen,
-            run: () => onCreateNote?.('journal'),
-        },
-        {
-            id: 'template-project',
-            label: 'Project Doc',
-            keywords: 'template create project documentation spec',
-            icon: FolderOpen,
-            run: () => onCreateNote?.('project'),
-        },
-        {
-            id: 'template-code',
-            label: 'Code Snippet',
-            keywords: 'template create code snippet programming',
-            icon: Code,
-            run: () => onCreateNote?.('code'),
-        },
-    ]), [onCreateNote]);
+    const templates = useMemo(() => TEMPLATES.slice(1).map(template => ({
+        id: 'template-' + template.id,
+        label: template.name,
+        keywords: 'template create ' + template.id + ' ' + template.keywords,
+        icon: template.icon,
+        run: () => onCreateNote?.(template.id),
+    })), [onCreateNote]);
 
     const actions = useMemo(() => {
         const list = [
@@ -307,12 +190,7 @@ const CommandPaletteDialog = ({
         const trimmed = query.trim().toLowerCase();
 
         const matchedNotes = trimmed
-            ? activeNotes.filter((note) => {
-                const title = (note.title || '').toLowerCase();
-                const tags = Array.isArray(note.tags) ? note.tags.join(' ').toLowerCase() : '';
-                const content = note.locked ? '' : (note.content || '').toLowerCase();
-                return title.includes(trimmed) || tags.includes(trimmed) || content.includes(trimmed);
-            }).slice(0, MAX_SEARCH_NOTES)
+            ? activeNotes.filter(noteMatcher(trimmed)).slice(0, MAX_SEARCH_NOTES)
             : activeNotes.slice(0, MAX_DEFAULT_NOTES);
 
         const matchesQuery = (item) => (
@@ -372,6 +250,7 @@ const CommandPaletteDialog = ({
                 onClose?.();
                 return;
             }
+            if (e.target !== inputRef.current || e.isComposing) return;
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 if (flatItems.length === 0) return;
@@ -399,6 +278,24 @@ const CommandPaletteDialog = ({
         setActiveIndex(0);
     };
 
+    const applyQuery = next => {
+        setQuery(next);
+        setActiveIndex(0);
+        inputRef.current?.focus();
+    };
+
+    const toggleSaved = () => {
+        const next = bookmarked ? saved.filter(item => item !== query.trim()) : [query.trim(), ...saved];
+        try {
+            localStorage.setItem(SEARCH_KEY, JSON.stringify(next));
+            setSaved(next);
+            setSearchError(false);
+        } catch {
+            setSearchError(true);
+        }
+        inputRef.current?.focus();
+    };
+
     itemRefs.current = [];
     let runningIndex = 0;
 
@@ -424,9 +321,39 @@ const CommandPaletteDialog = ({
                         autoComplete="off"
                         spellCheck={false}
                     />
-                    <kbd className="kbd">Esc</kbd>
+                    {query.trim() && <button className="icon-btn" aria-pressed={bookmarked}
+                        title={bookmarked ? 'Remove saved search' : 'Save search on this device'} onClick={toggleSaved}>
+                        <Bookmark size={16} fill={bookmarked ? 'currentColor' : 'none'} />
+                    </button>}
+                    <button className="cmd-dismiss" aria-label="Close search" onClick={onClose}>
+                        <kbd className="kbd">Esc</kbd>
+                    </button>
                 </div>
 
+                <div className="search-tools">
+                    <div className="search-filters" role="group" aria-label="Note filters">
+                        {SEARCH_FILTERS.map(([token, label]) => {
+                            const words = query.trim().split(/\s+/);
+                            const selected = words.includes(token);
+                            return (
+                                <button key={token} title={token} aria-pressed={selected}
+                                    onClick={() => applyQuery(selected
+                                        ? query.replace(new RegExp('(^|\\s)' + token + '(?=\\s|$)', 'g'), '').trim()
+                                        : (query.trim() + ' ' + token).trim() + ' ')}>
+                                    {label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {!query.trim() && saved.length > 0 && <div className="search-filters" aria-label="Saved searches">
+                        {saved.map(item => (
+                            <button key={item} onClick={() => applyQuery(item)} title={item}>
+                                <Bookmark size={13} /><span>{item}</span>
+                            </button>
+                        ))}
+                    </div>}
+                    {searchError && <span role="alert">Could not update saved searches.</span>}
+                </div>
                 <div className="cmd-list" role="listbox" aria-label="Search results">
                     {flatItems.length === 0 ? (
                         <div className="cmd-empty">
@@ -440,7 +367,7 @@ const CommandPaletteDialog = ({
                                     {filteredNotes.map((note) => {
                                         const idx = runningIndex++;
                                         const isActive = idx === clampedIndex;
-                                        const snippet = getNoteSnippet(note);
+                                        const snippet = getCleanNotePreview(note, 72);
                                         const dateLabel = formatShortDate(note.updatedAt);
 
                                         return (

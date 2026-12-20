@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import Sidebar from './components/Sidebar';
-import Editor from './components/Editor';
 import AboutPage from './components/AboutPage';
 import WelcomeScreen from './components/WelcomeScreen';
 import GraphView from './components/GraphView';
 import TasksView from './components/TasksView';
-import SharedNoteViewer from './components/SharedNoteViewer';
 import ShareModal from './components/ShareModal';
 import ShortcutsModal from './components/ShortcutsModal';
 import LockModal from './components/LockModal';
@@ -15,7 +13,17 @@ import { initDB, getAllNotes, getNote, createNewNote, saveNote as dbSaveNote, de
 import { getAllImages, restoreImages, hydrateImagesForExport } from './lib/images';
 import { parseRoute, buildNotePath, navigateTo, VALID_VIEW_MODES } from './lib/router';
 import { encryptContent, decryptContent } from './lib/crypto';
+import { backupNotes, createNoteWriter } from './lib/notePersistence';
+import { localDay } from './lib/workspace';
+import { appendTask, changeTask, parseTaskText, taskText, toggleTaskLine } from './lib/tasks';
 import Modal from './components/Modal';
+
+const Editor = React.lazy(() => import('./components/Editor'));
+const SharedNoteViewer = React.lazy(() => import('./components/SharedNoteViewer'));
+
+function LoadingNote() {
+  return <div className="loading-note" role="status">Opening note…</div>;
+}
 
 function App() {
   const [initialRoute] = useState(() => parseRoute());
@@ -33,16 +41,18 @@ function App() {
   const [showAbout, setShowAbout] = useState(() => initialRoute.page === 'about');
   const [showGraph, setShowGraph] = useState(() => initialRoute.page === 'graph');
   const [showTasks, setShowTasks] = useState(() => initialRoute.page === 'tasks');
-  const [saveStatus, setSaveStatus] = useState('saved');
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [saveStates, setSaveStates] = useState({});
+  const [captureDraft, setCaptureDraft] = useState({ text: '', checklist: false });
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [viewMode, setViewMode] = useState(() => (
-    initialRoute.viewMode || (window.innerWidth < 768 ? 'edit' : 'split')
+    initialRoute.viewMode || (window.innerWidth <= 768 ? 'edit' : 'split')
   ));
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem('zenmark-theme');
     return saved === 'light' || saved === 'dark' ? saved : 'dark';
   });
-  const saveTimeoutRef = useRef(null);
+  const pendingSaves = useRef(new Map());
+  const creatingDaily = useRef(false);
   const editorRef = useRef(null);
   const notesRef = useRef(notes);
   const foldersRef = useRef(folders);
@@ -72,21 +82,17 @@ function App() {
   const [lockMode, setLockMode] = useState('lock');
   const [unlockedNotes, setUnlockedNotes] = useState({});
 
-  const saveNote = useCallback(async (noteToSave) => {
-    let finalNoteToSave = noteToSave;
-    if (noteToSave.locked) {
-      const pwd = unlockedNotes[noteToSave.id];
-      if (pwd) {
-        try {
-          const encrypted = await encryptContent(noteToSave.content, pwd);
-          finalNoteToSave = { ...noteToSave, content: encrypted };
-        } catch (err) {
-          console.error("Encryption before save failed:", err);
-        }
-      }
-    }
-    return await dbSaveNote(finalNoteToSave);
-  }, [unlockedNotes]);
+  const cancelPendingSave = useCallback((id) => {
+    clearTimeout(pendingSaves.current.get(id)?.timer);
+    pendingSaves.current.delete(id);
+  }, []);
+
+  const [writeNote] = useState(() => createNoteWriter(dbSaveNote));
+  const saveNote = useCallback((note, passwords = unlockedNotes) => {
+    cancelPendingSave(note.id);
+    return writeNote(note, passwords);
+  }, [unlockedNotes, cancelPendingSave, writeNote]);
+
   const [importSummary, setImportSummary] = useState(null);
   const [importStrategy, setImportStrategy] = useState('overwrite');
   const [toast, setToast] = useState(null);
@@ -113,7 +119,7 @@ function App() {
   // Handle window resize for mobile detection
   useEffect(() => {
     const handleResize = () => {
-      const mobile = window.innerWidth < 768;
+      const mobile = window.innerWidth <= 768;
       setIsMobile(mobile);
       // Auto-close mobile sidebar when switching to desktop
       if (!mobile) {
@@ -402,21 +408,18 @@ function App() {
     }
   }, [activeNoteId, viewMode]);
 
-  const handleOpenDailyNote = useCallback(async () => {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    const dd = String(now.getDate()).padStart(2, '0');
-    const todayTitle = `${yyyy}-${mm}-${dd}`;
-
+  const handleOpenDailyNote = useCallback(async (date = new Date()) => {
+    const dailyTitle = localDay(date);
     const existing = notesRef.current.find(
-      n => !n.deletedAt && (n.title || '').trim() === todayTitle
+      n => !n.deletedAt && (n.title || '').trim() === dailyTitle
     );
     if (existing) {
       handleSelectNote(existing.id);
       return existing;
     }
 
+    if (creatingDaily.current) return null;
+    creatingDaily.current = true;
     try {
       let dailyFolder = foldersRef.current.find(
         f => (f.name || '').trim().toLowerCase() === 'daily' && !f.parentId
@@ -426,16 +429,13 @@ function App() {
         setFolders(prev => [...prev, dailyFolder]);
       }
 
-      const baseNote = await createNewNote('markdown', 'blank');
-      const dailyNote = {
-        ...baseNote,
-        title: todayTitle,
+      const dailyNote = await createNewNote('markdown', 'blank', {
+        title: dailyTitle,
         folderId: dailyFolder.id,
         tags: ['daily'],
-        content: `# ${todayTitle}\n\n## Focus\n- [ ] Top priority for today\n\n## Notes\n\n\n## Summary\n- \n`,
-      };
+        content: `# ${dailyTitle}\n\n## Focus\n- [ ] Top priority for today\n\n## Notes\n\n\n## Summary\n- \n`,
+      });
       const targetMode = isMobile ? 'edit' : 'split';
-      await saveNote(dailyNote);
       setNotes(prev => [dailyNote, ...prev]);
       setViewMode(targetMode);
       setActiveNoteId(dailyNote.id);
@@ -445,26 +445,23 @@ function App() {
       setViewingSharedNote(false);
       if (isMobile) setSidebarOpen(false);
       navigateTo(buildNotePath(dailyNote.id, targetMode));
-      showToast(`Created daily note ${todayTitle}.`, 'success');
+      showToast(`Created daily note ${dailyTitle}.`, 'success');
       return dailyNote;
     } catch (err) {
       console.error('Failed to open daily note:', err);
       showToast('Failed to open daily note.', 'error');
       return null;
+    } finally {
+      creatingDaily.current = false;
     }
-  }, [handleSelectNote, isMobile, saveNote, showToast]);
+  }, [handleSelectNote, isMobile, showToast]);
 
   const handleCreateNote = useCallback(async (template = 'blank', folderId = null, customTitle = null) => {
     try {
-      let newNote = await createNewNote('markdown', template);
-      if (folderId || customTitle) {
-        newNote = {
-          ...newNote,
-          ...(folderId ? { folderId } : {}),
-          ...(customTitle ? { title: customTitle, content: `# ${customTitle}\n\nStart writing here...` } : {})
-        };
-        await saveNote(newNote);
-      }
+      const newNote = await createNewNote('markdown', template, {
+        folderId,
+        ...(customTitle ? { title: customTitle, content: `# ${customTitle}\n\nStart writing here...` } : {}),
+      });
       const targetMode = isMobile ? 'edit' : 'split';
       setNotes(prev => [newNote, ...prev]);
       setViewMode(targetMode);
@@ -478,9 +475,10 @@ function App() {
       return newNote;
     } catch (err) {
       console.error("Failed to create note:", err);
+      showToast("Could not create this note.", "error");
       return null;
     }
-  }, [saveNote, isMobile]);
+  }, [showToast, isMobile]);
 
   const deriveTitle = useCallback((content) => {
     if (!content) return '';
@@ -497,40 +495,74 @@ function App() {
     return '';
   }, []);
 
-  const handleUpdateNote = useCallback(async (updatedNote) => {
-    setSaveStatus('unsaved');
-
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
+  const handleCapture = useCallback(async (content, checklist) => {
+    if (!content.trim()) return;
+    const title = deriveTitle(checklist ? parseTaskText(content.split('\n', 1)[0].replace(/^- \[[ xX]\] /, '')).text : content);
+    try {
+      const note = await createNewNote('markdown', 'blank', { title, content });
+      setNotes(prev => [note, ...prev]);
+      setCaptureDraft(prev => ({ checklist: prev.checklist, text: '' }));
+      showToast(checklist ? 'Checklist saved.' : 'Note saved.', 'success');
+    } catch {
+      showToast('Could not save. Your draft is still here.', 'error');
     }
+  }, [deriveTitle, showToast]);
 
-    const activeNote = notes.find(n => n.id === updatedNote.id);
-    const titleIsDefault = updatedNote.title === 'Untitled Note' ||
-      (activeNote && activeNote.title === updatedNote.title && updatedNote.content !== activeNote?.content);
-
-    let noteToSave = updatedNote;
-    if (titleIsDefault && updatedNote.title === 'Untitled Note') {
-      const autoTitle = deriveTitle(updatedNote.content);
-      if (autoTitle) {
-        noteToSave = { ...updatedNote, title: autoTitle };
-      }
+  const persistEdit = useCallback(async (note) => {
+    const id = note.id;
+    setSaveStates(prev => ({ ...prev, [id]: 'saving' }));
+    try {
+      await saveNote(note);
+      setSaveStates(prev => prev[id] === 'saving' ? { ...prev, [id]: 'saved' } : prev);
+    } catch {
+      setSaveStates(prev => ({ ...prev, [id]: 'unsaved' }));
+      showToast('Could not save changes. Please try saving again.', 'error');
     }
+  }, [saveNote, showToast]);
 
-    setNotes(prev => prev.map((note) =>
-      note.id === noteToSave.id ? noteToSave : note
-    ));
+  const handleUpdateNote = useCallback((updatedNote, immediate = false) => {
+    const { id, title, content } = updatedNote;
+    const note = {
+      ...updatedNote,
+      title: title === 'Untitled Note' ? deriveTitle(content) || title : title,
+      updatedAt: new Date().toISOString(),
+    };
+    setNotes(prev => prev.map(item => item.id === id ? note : item));
+    if (immediate) return persistEdit(note);
 
-    saveTimeoutRef.current = setTimeout(async () => {
-      setSaveStatus('saving');
-      try {
-        await saveNote(noteToSave);
-        setSaveStatus('saved');
-      } catch (err) {
-        console.error("Failed to save note:", err);
-        setSaveStatus('unsaved');
-      }
-    }, 300);
-  }, [notes, deriveTitle, saveNote]);
+    cancelPendingSave(id);
+    setSaveStates(prev => ({ ...prev, [id]: 'unsaved' }));
+    const flush = () => persistEdit(note);
+    pendingSaves.current.set(id, { timer: setTimeout(flush, 300), flush });
+  }, [deriveTitle, cancelPendingSave, persistEdit]);
+
+  const handleToggleTask = useCallback((task) => {
+    const note = notesRef.current.find(item => item.id === task.noteId);
+    if (!note || note.deletedAt || note.locked) return;
+    const content = toggleTaskLine(note.content, task.lineIndex, !task.done);
+    if (content !== null && content !== note.content) handleUpdateNote({ ...note, content }, true);
+  }, [handleUpdateNote]);
+
+  const handleSaveTask = useCallback(async (task, details) => {
+    if (!details.noteId) {
+      const note = await createNewNote('markdown', 'blank', {
+        title: deriveTitle(details.text),
+        content: '- [ ] ' + taskText(details),
+      });
+      setNotes(prev => [note, ...prev]);
+      return;
+    }
+    const note = notesRef.current.find(item => item.id === details.noteId);
+    if (!note || note.deletedAt || note.locked) return 'This note is unavailable.';
+    const content = task ? changeTask(note.content, task, details) : appendTask(note, details);
+    if (content === null) return task
+      ? 'This task has changed. Close and reopen it to try again.'
+      : 'This note ends inside a code block. Close the block or choose another note.';
+    if (content === note.content) return;
+    const updated = { ...note, content, updatedAt: new Date().toISOString() };
+    await saveNote(updated);
+    setNotes(prev => prev.map(item => item.id === updated.id ? updated : item));
+  }, [deriveTitle, saveNote]);
 
   // Toggle pin for a note
   const handleTogglePin = useCallback(async (noteId) => {
@@ -538,32 +570,19 @@ function App() {
     if (note) {
       const updatedNote = { ...note, pinned: !note.pinned, updatedAt: new Date().toISOString() };
       setNotes(prev => prev.map(n => n.id === noteId ? updatedNote : n));
-      await saveNote(updatedNote);
+      await persistEdit(updatedNote);
     }
-  }, [notes, saveNote]);
+  }, [notes, persistEdit]);
 
   // Force save function (for Ctrl+S)
   const handleForceSave = useCallback(async () => {
     const activeNote = notes.find(n => n.id === activeNoteId);
-    if (activeNote) {
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-      setSaveStatus('saving');
-      try {
-        await saveNote(activeNote);
-        setSaveStatus('saved');
-      } catch (err) {
-        console.error("Failed to save note:", err);
-        setSaveStatus('unsaved');
-      }
-    }
-  }, [notes, activeNoteId, saveNote]);
-
-
+    if (activeNote) await persistEdit(activeNote);
+  }, [notes, activeNoteId, persistEdit]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (document.querySelector('dialog[open]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
         handleForceSave();
@@ -594,12 +613,16 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleForceSave, handleCreateNote, handleOpenDailyNote, toggleTheme, viewingSharedNote]);
 
-  // Cleanup timeout on unmount
   useEffect(() => {
+    const saves = pendingSaves.current;
+    const flush = () => {
+      if (document.hidden) saves.forEach(entry => entry.flush());
+    };
+    document.addEventListener('visibilitychange', flush);
     return () => {
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
+      document.removeEventListener('visibilitychange', flush);
+      saves.forEach(entry => clearTimeout(entry.timer));
+      saves.clear();
     };
   }, []);
 
@@ -655,12 +678,9 @@ function App() {
       delete restored.deletedAt;
       await saveNote(restored);
       setNotes(prev => prev.map(n => n.id === noteId ? restored : n));
-      setActiveNoteId(noteId);
-      setShowAbout(false);
-      setViewingSharedNote(false);
-      navigateTo(buildNotePath(noteId, viewMode));
+      handleSelectNote(noteId);
     }
-  }, [notes, saveNote, viewMode]);
+  }, [notes, saveNote, handleSelectNote]);
 
   // Folder Handlers
   const handleCreateFolder = useCallback(async (name = 'New Folder', parentId = null) => {
@@ -694,6 +714,9 @@ function App() {
   const confirmDeleteFolder = async () => {
     if (folderToDelete) {
       try {
+        // Commit pending edits before deleting their folder so they can't recreate notes.
+        await Promise.all(Array.from(pendingSaves.current.values(), entry => entry.flush()));
+        await writeNote.drain();
         const deletedIds = await deleteFolderRecursive(folderToDelete);
         const deletedSet = new Set(deletedIds);
 
@@ -733,12 +756,12 @@ function App() {
       if (note) {
         const updatedNote = { ...note, folderId, updatedAt: new Date().toISOString() };
         setNotes(prev => prev.map(n => n.id === noteId ? updatedNote : n));
-        await saveNote(updatedNote);
+        await persistEdit(updatedNote);
       }
     } catch (err) {
       console.error("Failed to move note:", err);
     }
-  }, [notes, saveNote]);
+  }, [notes, persistEdit]);
 
   const handleMoveFolder = useCallback(async (folderId, parentId) => {
     try {
@@ -768,7 +791,7 @@ function App() {
     }
   }, [folders, showToast]);
 
-  const handleExportFolder = useCallback((folderId) => {
+  const handleExportFolder = useCallback(async (folderId) => {
     const folder = folders.find(f => f.id === folderId);
     if (!folder) return;
 
@@ -789,26 +812,29 @@ function App() {
     const targetFolderIds = getSubfolderIds(folderId);
     const folderNotes = notes.filter(n => n.folderId && targetFolderIds.has(n.folderId));
 
-    const exportData = {
-      version: '1.0',
-      exportedAt: new Date().toISOString(),
-      folderName: folder.name,
-      folders: folders.filter(f => targetFolderIds.has(f.id)).map(({ id, name, parentId, createdAt, updatedAt }) => ({
-        id, name, parentId, createdAt, updatedAt
-      })),
-      notes: folderNotes.map(({ id, title, content, format, pinned, tags, folderId, createdAt, updatedAt }) => ({
-        id, title, content, format, pinned, tags: tags || [], folderId, createdAt, updatedAt
-      }))
-    };
+    try {
+      const exportData = {
+        version: '1.0',
+        exportedAt: new Date().toISOString(),
+        folderName: folder.name,
+        folders: folders.filter(f => targetFolderIds.has(f.id)).map(({ id, name, parentId, createdAt, updatedAt }) => ({
+          id, name, parentId, createdAt, updatedAt
+        })),
+        notes: await backupNotes(folderNotes, unlockedNotes),
+      };
 
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `zenmark-folder-${folder.name.replace(/[^a-z0-9]/gi, '_').toLowerCase()}-${new Date().toISOString().split('T')[0]}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }, [notes, folders]);
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `zenmark-folder-${folder.name.replace(/[^a-z0-9]/gi, '_').toLowerCase()}-${new Date().toISOString().split('T')[0]}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export folder:', err);
+      showToast('Failed to export folder.', 'error');
+    }
+  }, [notes, folders, unlockedNotes, showToast]);
 
   const handleDownload = useCallback(async (note, format) => {
     const safeTitle = (note.title || 'note').replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'note';
@@ -949,19 +975,21 @@ function App() {
         }
       }
 
-      // 2. Process Notes
+      // Backups already contain the stored representation, even for unlocked sessions.
+      const replacedIds = new Set();
       for (const note of importedNotes) {
         const exists = notes.some(n => n.id === note.id);
         const finalFolderId = note.folderId ? (folderIdMap[note.folderId] || note.folderId) : null;
 
         if (!exists) {
           const noteToSave = { ...note, folderId: finalFolderId };
-          await saveNote(noteToSave);
+          await saveNote(noteToSave, {});
           updatedNotesList.push(noteToSave);
         } else {
           if (strategy === 'overwrite') {
             const noteToSave = { ...note, folderId: finalFolderId };
-            await saveNote(noteToSave);
+            await saveNote(noteToSave, {});
+            replacedIds.add(note.id);
             const idx = updatedNotesList.findIndex(n => n.id === note.id);
             if (idx !== -1) {
               updatedNotesList[idx] = noteToSave;
@@ -990,6 +1018,13 @@ function App() {
       }
 
       setFolders(updatedFoldersList);
+      if (replacedIds.size) {
+        setUnlockedNotes(prev => {
+          const next = { ...prev };
+          for (const id of replacedIds) delete next[id];
+          return next;
+        });
+      }
       setNotes(updatedNotesList);
       setImportSummary(null);
 
@@ -997,8 +1032,10 @@ function App() {
         const firstImported = strategy === 'duplicate'
           ? updatedNotesList[updatedNotesList.length - 1]
           : updatedNotesList.find(n => n.id === importedNotes[0].id);
-        if (firstImported) {
+        if (firstImported && !firstImported.deletedAt) {
           setActiveNoteId(firstImported.id);
+          setShowGraph(false);
+          setShowTasks(false);
           setShowAbout(false);
           setViewingSharedNote(false);
           navigateTo(buildNotePath(firstImported.id, viewMode));
@@ -1022,9 +1059,7 @@ function App() {
         folders: folders.map(({ id, name, parentId, createdAt, updatedAt }) => ({
           id, name, parentId, createdAt, updatedAt
         })),
-        notes: notes.map(({ id, title, content, format, pinned, tags, folderId, createdAt, updatedAt }) => ({
-          id, title, content, format, pinned, tags: tags || [], folderId: folderId || null, createdAt, updatedAt
-        })),
+        notes: await backupNotes(notes, unlockedNotes),
         images,
       };
       const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
@@ -1038,7 +1073,7 @@ function App() {
       console.error('Failed to export backup:', err);
       showToast('Failed to export backup.', 'error');
     }
-  }, [notes, folders, showToast]);
+  }, [notes, folders, unlockedNotes, showToast]);
 
   // Duplicate note
   const handleDuplicateNote = useCallback(async (note) => {
@@ -1105,9 +1140,8 @@ function App() {
           lockedTitle: activeNote.title,
           updatedAt: new Date().toISOString(),
         };
-        // Update in-memory state to the locked (encrypted) state and do not add to unlockedNotes
+        await saveNote(lockedNote, {});
         setNotes(prev => prev.map(n => n.id === lockedNote.id ? lockedNote : n));
-        await dbSaveNote(lockedNote);
       } else {
         // Decrypt the note content from DB first to verify password
         const dbNote = await getNote(activeNote.id);
@@ -1125,20 +1159,20 @@ function App() {
           lockedTitle: undefined,
           updatedAt: new Date().toISOString(),
         };
+        await saveNote(unlockedNote);
         setNotes(prev => prev.map(n => n.id === unlockedNote.id ? unlockedNote : n));
         setUnlockedNotes(prev => {
           const next = { ...prev };
           delete next[unlockedNote.id];
           return next;
         });
-        await dbSaveNote(unlockedNote);
       }
       setIsLockModalOpen(false);
     } catch (err) {
       console.error('Lock/unlock failed:', err);
       showToast('Operation failed. Please try again.', 'error');
     }
-  }, [activeNote, lockMode, showToast]);
+  }, [activeNote, lockMode, showToast, saveNote]);
 
   const handleUnlockNoteInMemory = useCallback(async (password) => {
     if (!activeNote) return false;
@@ -1157,22 +1191,10 @@ function App() {
   }, [activeNote]);
 
   const handleLockSession = useCallback(async (noteId) => {
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-    }
     const note = notes.find(n => n.id === noteId);
-    if (!note) return;
+    if (!note?.locked || !unlockedNotes[noteId]) return;
     try {
-      const pwd = unlockedNotes[noteId];
-      let encryptedContent = note.content;
-      if (pwd) {
-        encryptedContent = await encryptContent(note.content, pwd);
-      }
-      const lockedNote = {
-        ...note,
-        content: encryptedContent,
-      };
-      await dbSaveNote(lockedNote);
+      const lockedNote = await saveNote(note);
       setNotes(prev => prev.map(n => n.id === noteId ? lockedNote : n));
       setUnlockedNotes(prev => {
         const next = { ...prev };
@@ -1183,7 +1205,7 @@ function App() {
       console.error("Failed to lock session:", err);
       showToast('Failed to lock session. Please try again.', 'error');
     }
-  }, [notes, unlockedNotes, showToast]);
+  }, [notes, unlockedNotes, showToast, saveNote]);
 
   const handlePermanentlyUnlockNote = useCallback(async (noteId) => {
     const note = notes.find(n => n.id === noteId);
@@ -1198,7 +1220,7 @@ function App() {
         lockedTitle: undefined,
         updatedAt: new Date().toISOString(),
       };
-      await dbSaveNote(unlockedNote);
+      await saveNote(unlockedNote);
       setNotes(prev => prev.map(n => n.id === noteId ? unlockedNote : n));
       setUnlockedNotes(prev => {
         const next = { ...prev };
@@ -1209,7 +1231,7 @@ function App() {
       console.error("Failed to remove protection:", err);
       showToast('Failed to remove protection. Please try again.', 'error');
     }
-  }, [notes, unlockedNotes, showToast]);
+  }, [notes, unlockedNotes, showToast, saveNote]);
 
   // Handle saving a shared note to user's notes
   const handleSaveSharedNote = useCallback(async (noteData) => {
@@ -1235,8 +1257,8 @@ function App() {
     }
   }, [saveNote, isMobile, showToast]);
 
-  // Handle returning home from shared view
   const handleGoHome = useCallback(() => {
+    setSidebarOpen(false);
     setViewingSharedNote(false);
     setShowAbout(false);
     setShowGraph(false);
@@ -1248,12 +1270,14 @@ function App() {
   // If viewing a shared note, render the viewer
   if (viewingSharedNote) {
     return (
-      <SharedNoteViewer
-        onSaveToNotes={handleSaveSharedNote}
-        onGoHome={handleGoHome}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
+      <React.Suspense fallback={<LoadingNote />}>
+        <SharedNoteViewer
+          onSaveToNotes={handleSaveSharedNote}
+          onGoHome={handleGoHome}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </React.Suspense>
     );
   }
 
@@ -1264,6 +1288,8 @@ function App() {
       </div>
     );
   }
+
+  const fittedSidebarWidth = `min(${sidebarWidth}px, 40vw)`;
 
   return (
     <div className="app-container">
@@ -1280,10 +1306,13 @@ function App() {
       {/* On desktop: conditionally rendered based on sidebarVisible */}
       {(isMobile || sidebarVisible) && (
         <div
+          inert={isMobile && !sidebarOpen}
           className={`sidebar ${isMobile ? 'mobile' : 'desktop'} ${isMobile && sidebarOpen ? 'open' : ''}`}
-          style={!isMobile ? { width: `${sidebarWidth}px`, minWidth: `${sidebarWidth}px`, maxWidth: `${sidebarWidth}px`, position: 'relative' } : {}}
+          style={!isMobile ? { width: fittedSidebarWidth, minWidth: fittedSidebarWidth, position: 'relative' } : {}}
         >
           <Sidebar
+            onGoHome={handleGoHome}
+            currentPage={showTasks ? 'tasks' : showGraph ? 'graph' : showAbout ? 'about' : activeNote ? 'note' : 'home'}
             notes={notes}
             folders={folders}
             activeNoteId={activeNoteId}
@@ -1307,7 +1336,7 @@ function App() {
             onMoveFolder={handleMoveFolder}
             onExportFolder={handleExportFolder}
             onRestoreNote={handleRestoreNote}
-            onUpdateNote={handleUpdateNote}
+            onToggleTask={handleToggleTask}
             onOpenCommandPalette={() => setIsPaletteOpen(true)}
             onOpenGraph={handleOpenGraph}
             onOpenTasks={handleOpenTasks}
@@ -1353,14 +1382,21 @@ function App() {
         />
       ) : showTasks ? (
         <TasksView
+          onSaveTask={handleSaveTask}
           notes={notes}
           folders={folders}
-          onUpdateNote={handleUpdateNote}
+          onToggleTask={handleToggleTask}
           onSelectNote={handleSelectNote}
           onBack={handleCloseAbout}
         />
       ) : !activeNote ? (
         <WelcomeScreen
+          onOpenPalette={() => setIsPaletteOpen(true)}
+          draft={captureDraft}
+          onDraftChange={setCaptureDraft}
+          onCapture={handleCapture}
+          onToggleTask={handleToggleTask}
+          onOpenShortcuts={() => setIsShortcutsOpen(true)}
           notes={notes}
           onSelectNote={handleSelectNote}
           onCreateNote={handleCreateNote}
@@ -1382,49 +1418,51 @@ function App() {
           onShowAbout={handleShowAbout}
         />
       ) : (
-        <Editor
-          ref={editorRef}
-          activeNote={activeNote}
-          onUpdateNote={handleUpdateNote}
-          onDownload={handleDownload}
-          onToggleSidebar={() => {
-            if (isMobile) {
-              setSidebarOpen(!sidebarOpen);
-            } else {
-              setSidebarVisible(!sidebarVisible);
-            }
-          }}
-          onCollapseSidebar={() => {
-            if (isMobile) {
-              setSidebarOpen(false);
-            } else {
-              setSidebarVisible(false);
-            }
-          }}
-          sidebarVisible={isMobile ? true : sidebarVisible}
-          saveStatus={saveStatus}
-          theme={theme}
-          focusMode={focusMode}
-          onToggleFocusMode={toggleFocusMode}
-          onDuplicate={handleDuplicateNote}
-          onPrint={handlePrint}
-          isMobile={isMobile}
-          onShare={() => setIsShareModalOpen(true)}
-          onOpenShortcuts={() => setIsShortcutsOpen(true)}
-          notes={notes}
-          onNavigateToNote={handleSelectNote}
-          viewMode={viewMode}
-          onViewModeChange={handleViewModeChange}
-          onLockNote={handleLockNote}
-          isLocked={activeNote?.locked || false}
-          isLockedAndNotUnlocked={activeNote?.locked && !unlockedNotes[activeNote.id]}
-          onUnlockNoteInMemory={handleUnlockNoteInMemory}
-          onLockSession={handleLockSession}
-          onPermanentlyUnlockNote={handlePermanentlyUnlockNote}
-          onCreateNote={handleCreateNote}
-          onRestoreNote={handleRestoreNote}
-          onDeleteNote={handleDeleteNote}
-        />
+        <React.Suspense fallback={<LoadingNote />}>
+          <Editor
+            ref={editorRef}
+            activeNote={activeNote}
+            onUpdateNote={handleUpdateNote}
+            onDownload={handleDownload}
+            onToggleSidebar={() => {
+              if (isMobile) {
+                setSidebarOpen(!sidebarOpen);
+              } else {
+                setSidebarVisible(!sidebarVisible);
+              }
+            }}
+            onCollapseSidebar={() => {
+              if (isMobile) {
+                setSidebarOpen(false);
+              } else {
+                setSidebarVisible(false);
+              }
+            }}
+            sidebarVisible={isMobile ? true : sidebarVisible}
+            saveStatus={saveStates[activeNoteId] || 'saved'}
+            theme={theme}
+            focusMode={focusMode}
+            onToggleFocusMode={toggleFocusMode}
+            onDuplicate={handleDuplicateNote}
+            onPrint={handlePrint}
+            isMobile={isMobile}
+            onShare={() => setIsShareModalOpen(true)}
+            onOpenShortcuts={() => setIsShortcutsOpen(true)}
+            notes={notes}
+            onNavigateToNote={handleSelectNote}
+            viewMode={viewMode}
+            onViewModeChange={handleViewModeChange}
+            onLockNote={handleLockNote}
+            isLocked={activeNote?.locked || false}
+            isLockedAndNotUnlocked={activeNote?.locked && !Object.hasOwn(unlockedNotes, activeNote.id)}
+            onUnlockNoteInMemory={handleUnlockNoteInMemory}
+            onLockSession={handleLockSession}
+            onPermanentlyUnlockNote={handlePermanentlyUnlockNote}
+            onCreateNote={handleCreateNote}
+            onRestoreNote={handleRestoreNote}
+            onDeleteNote={handleDeleteNote}
+          />
+        </React.Suspense>
       )}
 
       <ShareModal

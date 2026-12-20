@@ -8,6 +8,8 @@ const SHORTCUT_GROUPS = [
             { keys: ['Ctrl', 'P'], action: 'Command palette' },
             { keys: ['Ctrl', 'S'], action: 'Save note' },
             { keys: ['Alt', 'N'], action: 'New note' },
+            { keys: ['Alt', 'D'], action: 'Open today’s note' },
+            { keys: ['Ctrl', 'Enter'], action: 'Save quick capture on Home' },
             { keys: ['Alt', 'T'], action: 'Toggle theme' },
             { keys: ['Ctrl', '/'], action: 'Shortcuts' },
         ],

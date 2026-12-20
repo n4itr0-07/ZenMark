@@ -1,5 +1,6 @@
 /* Cross-Note Tasks View */
 .tasks-view {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -787,7 +788,7 @@
     color: var(--primary-contrast);
 }
 
-@media (max-width: 768px) {
+@container (max-width: 768px) {
     .tasks-header {
         padding: 8px 12px;
     }
@@ -820,7 +821,20 @@
     }
 }
 
-@media (max-width: 480px) {
+@container (max-width: 480px) {
+    .tasks-search-wrap {
+        flex-basis: 100%;
+    }
+
+    .tasks-search-input {
+        height: 40px;
+        font-size: 16px;
+    }
+
+    .tasks-status-tab, .tasks-group-btn {
+        min-height: 36px;
+    }
+
     .tasks-folder-pill {
         display: none;
     }
