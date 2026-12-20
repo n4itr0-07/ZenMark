@@ -263,6 +263,25 @@ Brief description of what this project is about.
 - 
 `
     },
+    study: {
+        name: 'Study Notes',
+        content: `# Study Notes
+
+## Key ideas
+-
+
+## Questions
+- [ ] What can I explain from memory?
+- [ ] What needs another look?
+
+## Examples
+
+## Summary
+
+## Further reading
+-
+`
+    },
     code: {
         name: 'Code Snippet',
         content: `# Code Snippet
@@ -316,7 +335,7 @@ export const getAllTags = async () => {
     return [...tagSet].sort();
 };
 
-export const createNewNote = async (format = 'markdown', template = 'blank') => {
+export const createNewNote = async (format = 'markdown', template = 'blank', { title, content, folderId, tags = [] } = {}) => {
     const id = generateUUID();
     const templateData = noteTemplates[template] || noteTemplates.blank;
     const defaultContent = format === 'markdown'
@@ -325,15 +344,15 @@ export const createNewNote = async (format = 'markdown', template = 'blank') => 
     const defaultTitle = template !== 'blank' ? templateData.name : 'Untitled Note';
     const note = {
         id,
-        title: defaultTitle,
-        content: defaultContent,
-        format: format,
-        tags: [],
+        title: title || defaultTitle,
+        content: content ?? defaultContent,
+        format,
+        tags,
+        ...(folderId ? { folderId } : {}),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
     };
-    await saveNote(note);
-    return note;
+    return saveNote(note);
 };
 
 export const getAllFolders = async () => {

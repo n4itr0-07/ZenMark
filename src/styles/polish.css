@@ -1,86 +1,69 @@
-.sidebar .sidebar-header {
-  padding: 8px;
-  gap: 4px;
+[data-theme="dark"] .sidebar {
+  --bg-sidebar: #121617;
+  --bg-card: #1c2223;
+  --bg-card-hover: #20292a;
+  --text-muted: #8d999a;
+  --primary-color: #68e4ae;
+  --primary-soft: #19352d;
 }
 
+.sidebar .sidebar-header { min-height: 56px; padding: 10px 14px; }
 .sidebar .sidebar-brand {
-  gap: 5px;
-  min-width: 0;
-}
-
-.sidebar .sidebar-heading {
-  font-size: 0.9rem;
-  letter-spacing: -0.025em;
-  flex-shrink: 0;
-}
-
-.sidebar .sidebar-count {
-  font-size: 0.64rem;
-  padding: 0 5px;
-  line-height: 1.45;
-  min-width: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.sidebar .sidebar-header-actions {
-  gap: 2px;
-}
-
-.sidebar .sidebar-header .icon-btn {
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  min-height: 26px;
-}
-
-.sidebar .sidebar-new-btn {
-  height: 26px;
-  padding: 0 6px;
-  gap: 2px;
-  font-size: 0.73rem;
-}
-
-/* Compact quick-navigation strip above sidebar footer */
-.sidebar-quick-nav {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-sidebar);
-  flex-shrink: 0;
-}
-
-.sidebar-quick-nav-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
   background: transparent;
-  color: var(--text-secondary);
-  font-size: 0.73rem;
-  font-weight: 500;
-  white-space: nowrap;
+  border: 0;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-
-.sidebar-quick-nav-btn:hover {
-  background: var(--bg-card);
-  border-color: var(--border-subtle);
   color: var(--text-primary);
+  gap: 10px;
+}
+.sidebar .sidebar-heading { font: 700 18px var(--font-sans); letter-spacing: -.035em; }
+.sidebar .sidebar-new-btn { height: 30px; padding: 0 8px; border-radius: 8px; }
+.sidebar .sidebar-search-box { min-height: 36px; border-radius: 9px; }
+.sidebar-search-input { min-width: 0; }
+.sidebar .sidebar-controls { padding-top: 16px; gap: 12px; }
+.workspace-nav { display: grid; gap: 3px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 14px; }
+.workspace-nav button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+  height: 37px;
+  background: none;
+  color: var(--text-secondary);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: 500 14px var(--font-sans);
+}
+.workspace-nav button:hover { color: var(--text-primary); background: var(--bg-card); }
+.workspace-nav button[aria-current] { color: var(--primary-color); background: var(--primary-soft); }
+.workspace-nav .sidebar-tab-badge, .sort-controls .order-toggle { margin-left: auto; }
+.sidebar .sidebar-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  padding-top: 34px;
+}
+.sidebar-empty-state svg { margin-bottom: 6px; }
+.sidebar-empty-state button { color: var(--primary-color); border: 0; background: none; font: inherit; cursor: pointer; }
+.sidebar-empty-state button:hover { text-decoration: underline; }
+
+@media (max-width: 768px) {
+  .sidebar .sidebar-search-input { font-size: 16px; }
+  .workspace-nav button { height: 42px; }
+  .sidebar .sidebar-header { padding: 8px 10px; }
+  .sidebar .sidebar-new-btn, .sidebar .sidebar-header .icon-btn, .sidebar .sidebar-footer .icon-btn { height: 38px; }
+  .sidebar .sidebar-tab { min-height: 34px; }
+  .sidebar.mobile:not(.open) { box-shadow: none; }
 }
 
-.sidebar-quick-nav-btn:focus-visible {
-  outline: none;
-  border-color: var(--border-active);
-  background: var(--primary-soft);
-  color: var(--primary-color);
+@media (max-height: 620px) {
+  .sidebar .sidebar-inner { overflow-y: auto; }
+  .sidebar .file-list, .sidebar-inner .tasks-view { flex: 1 0 170px; }
+  .workspace-nav { grid-template-columns: 1fr 1fr; padding-bottom: 6px; }
+  .workspace-nav button { font-size: 12px; gap: 5px; padding: 0 3px; }
+  .workspace-nav .sidebar-tab-badge { display: none; }
 }
 
 /* Always reveal pin/delete and folder actions subtly on narrow / touch viewports */

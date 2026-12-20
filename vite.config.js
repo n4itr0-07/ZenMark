@@ -64,6 +64,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Keep React and the shared interop helpers out of on-demand renderer chunks.
+          if (id.includes('commonjsHelpers') || id.includes('vite/preload-helper')) return 'react-runtime';
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-runtime';
           if (!id.includes('node_modules')) return;
           if (id.includes('@codemirror') || id.includes('@lezer')) return 'codemirror';
           if (id.includes('react-syntax-highlighter') || id.includes('prismjs') || id.includes('refractor')) return 'syntax-highlighter';

@@ -1,4 +1,8 @@
+import { noteMatcher } from '../lib/search';
+import { getCleanNotePreview } from '../lib/notePreview';
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { extractTasksFromNote } from '../lib/tasks';
+import { TEMPLATES } from './templates';
 import BrandMark from './BrandMark';
 import '../styles/polish.css';
 import {
@@ -14,11 +18,7 @@ import {
     Upload,
     Download,
     ChevronDown,
-    FileEdit,
-    CheckSquare,
-    BookOpen,
     FolderOpen,
-    Code,
     X,
     Folder,
     FolderPlus,
@@ -33,6 +33,7 @@ import {
     Network,
     ListTodo,
     CalendarDays,
+    House,
 } from 'lucide-react';
 
 const TAG_COLORS = [
@@ -47,113 +48,12 @@ const SORT_OPTIONS = [
     { value: 'length', label: 'Content Length' },
 ];
 
-const TEMPLATES = [
-    { id: 'blank', name: 'Blank Note', icon: FileText },
-    { id: 'meeting', name: 'Meeting Notes', icon: FileEdit },
-    { id: 'todo', name: 'To-Do List', icon: CheckSquare },
-    { id: 'journal', name: 'Daily Journal', icon: BookOpen },
-    { id: 'project', name: 'Project Doc', icon: FolderOpen },
-    { id: 'code', name: 'Code Snippet', icon: Code },
-];
-
 const getTagColor = (tag) => {
     let hash = 0;
     for (let i = 0; i < tag.length; i++) {
         hash = tag.charCodeAt(i) + ((hash << 5) - hash);
     }
     return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
-};
-
-const normalizeHeadingText = (value) => (
-    (value || '')
-        .replace(/^🔒\s*/, '')
-        .replace(/[*_~`]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase()
-);
-
-const getCleanPreview = (content, isLocked, title = '') => {
-    if (isLocked) return 'Locked note — password required';
-    if (!content) return 'Empty note';
-
-    const normalizedTitle = normalizeHeadingText(title);
-    const rawLines = content
-        .replace(/data:image\/[^)\s]+/gi, '')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .split('\n');
-
-    const cleanedLines = [];
-    let inFence = false;
-    let fenceChar = '';
-    let checkedFirstH1 = false;
-
-    for (const rawLine of rawLines) {
-        const trimmed = rawLine.trim();
-
-        const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
-        if (fenceMatch) {
-            const marker = fenceMatch[1][0];
-            if (!inFence) {
-                inFence = true;
-                fenceChar = marker;
-            } else if (marker === fenceChar) {
-                inFence = false;
-                fenceChar = '';
-            }
-            continue;
-        }
-        if (inFence || !trimmed) continue;
-
-        if (/^[-*_]{3,}$/.test(trimmed)) continue;
-
-        if (
-            /^\|.*\|$/.test(trimmed) ||
-            /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?$/.test(trimmed)
-        ) {
-            continue;
-        }
-
-        let line = trimmed.replace(/^(?:>\s*)+/, '');
-
-        if (/^\[![A-Z]+\]\s*$/i.test(line)) continue;
-        line = line.replace(/^\[![A-Z]+\]\s*/i, '');
-
-        const h1Match = line.match(/^#\s+(.+)$/);
-        if (h1Match) {
-            const h1Text = h1Match[1].replace(/\s+#+\s*$/, '').trim();
-            if (!checkedFirstH1) {
-                checkedFirstH1 = true;
-                if (normalizedTitle && normalizeHeadingText(h1Text) === normalizedTitle) {
-                    continue;
-                }
-            }
-            line = h1Text;
-        } else {
-            line = line.replace(/^#{1,6}\s+(.+?)(?:\s+#+)?$/, '$1');
-        }
-
-        line = line.replace(/^(?:[-*+]|\d+\.)\s+\[[ xX]\]\s*/, '');
-        line = line.replace(/^(?:[-*+]|\d+\.)\s+/, '');
-
-        line = line
-            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-            .replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, '$1')
-            .replace(/\[\[([^\]]+)\]\]/g, '$1')
-            .replace(/`([^`]+)`/g, '$1')
-            .replace(/[*_~]+/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-        if (line) {
-            cleanedLines.push(line);
-            if (cleanedLines.length >= 2) break;
-        }
-    }
-
-    if (cleanedLines.length === 0) return 'Empty note';
-    return cleanedLines.join(' ');
 };
 
 const sortNotesList = (notesList, sortBy, sortOrder) => {
@@ -232,7 +132,7 @@ const NoteListItem = ({
                 </div>
 
                 <div className="file-item-preview">
-                    {getCleanPreview(note.content, note.locked, displayTitle)}
+                    {getCleanNotePreview(note, 140)}
                 </div>
 
                 {showMeta && (
@@ -568,6 +468,8 @@ const FolderNode = ({
 };
 
 const Sidebar = ({
+    onGoHome,
+    currentPage,
     notes,
     folders = [],
     activeNoteId,
@@ -591,7 +493,7 @@ const Sidebar = ({
     onMoveFolder,
     onExportFolder,
     onRestoreNote,
-    onUpdateNote,
+    onToggleTask,
     onOpenCommandPalette,
     onOpenGraph,
     onOpenTasks,
@@ -705,18 +607,10 @@ const Sidebar = ({
     }, [activeNotes]);
 
     const filteredNotes = useMemo(() => {
-        const searchLower = search.toLowerCase();
-        const matches = activeNotes.filter(note => {
-            const matchesSearch =
-                !search ||
-                note.title.toLowerCase().includes(searchLower) ||
-                note.content.toLowerCase().includes(searchLower) ||
-                (Array.isArray(note.tags) && note.tags.some(t => t.toLowerCase().includes(searchLower)));
-            const matchesTag =
-                !selectedTag ||
-                (Array.isArray(note.tags) && note.tags.includes(selectedTag));
-            return matchesSearch && matchesTag;
-        });
+        const matchesSearch = noteMatcher(search);
+        const matches = activeNotes.filter(note => matchesSearch(note) && (
+            !selectedTag || note.tags?.some(tag => tag.toLowerCase() === selectedTag)
+        ));
         return sortNotesList(matches, sortBy, sortOrder);
     }, [activeNotes, search, selectedTag, sortBy, sortOrder]);
 
@@ -737,43 +631,15 @@ const Sidebar = ({
         const counts = {};
         let total = 0;
         const tasksByNote = [];
-        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
-        const searchLower = search.toLowerCase();
+        const matchesSearch = noteMatcher(search);
 
         activeNotes.forEach(note => {
             const matchesTag = !selectedTag || (Array.isArray(note.tags) && note.tags.includes(selectedTag));
-            const lines = (note.content || '').split('\n');
-            let checkboxIndex = 0;
-            let inCodeBlock = false;
-            let uncheckedCountForNote = 0;
-            const uncheckedTasks = [];
-
-            lines.forEach(line => {
-                if (line.trim().startsWith('```')) {
-                    inCodeBlock = !inCodeBlock;
-                    return;
-                }
-                if (inCodeBlock) return;
-
-                const match = line.match(checkboxRegex);
-                if (match) {
-                    const status = match[3];
-                    if (status === ' ' || status === '') {
-                        uncheckedCountForNote++;
-                        if (matchesTag) {
-                            const taskText = match[5].trim();
-                            const matchesSearch =
-                                !search ||
-                                note.title.toLowerCase().includes(searchLower) ||
-                                taskText.toLowerCase().includes(searchLower);
-                            if (matchesSearch) {
-                                uncheckedTasks.push({ text: taskText, checkboxIndex });
-                            }
-                        }
-                    }
-                    checkboxIndex++;
-                }
-            });
+            const open = extractTasksFromNote(note).filter(task => !task.done);
+            const uncheckedCountForNote = open.length;
+            const uncheckedTasks = matchesTag ? open.filter(task =>
+                matchesSearch({ ...note, content: task.source })
+            ) : [];
 
             if (uncheckedCountForNote > 0) {
                 counts[note.id] = uncheckedCountForNote;
@@ -784,7 +650,6 @@ const Sidebar = ({
                     noteId: note.id,
                     noteTitle: (note.title || 'Untitled Note').replace(/^🔒\s*/, ''),
                     tasks: uncheckedTasks,
-                    note,
                 });
             }
         });
@@ -792,37 +657,9 @@ const Sidebar = ({
         return { noteUncheckedTaskCounts: counts, totalUncheckedTasks: total, noteTasks: tasksByNote };
     }, [activeNotes, search, selectedTag]);
 
-    const handleToggleTaskFromSidebar = (note, checkboxIndex) => {
-        const lines = note.content.split('\n');
-        let currentIndex = 0;
-        let inCodeBlock = false;
-        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
-
-        const updatedContent = lines
-            .map(line => {
-                if (line.trim().startsWith('```')) {
-                    inCodeBlock = !inCodeBlock;
-                    return line;
-                }
-                if (!inCodeBlock) {
-                    const match = line.match(checkboxRegex);
-                    if (match) {
-                        if (currentIndex === checkboxIndex) {
-                            const newStatus = match[3] === ' ' || match[3] === '' ? 'x' : ' ';
-                            line = `${match[1]}${newStatus}${match[4]}`;
-                        }
-                        currentIndex++;
-                    }
-                }
-                return line;
-            })
-            .join('\n');
-
-        onUpdateNote({ ...note, content: updatedContent });
-    };
-
     const formatDate = useCallback((dateString) => {
         const date = new Date(dateString);
+        if (!Number.isFinite(date.getTime())) return '';
         const now = new Date();
         const diffMs = now - date;
         const diffMins = Math.floor(diffMs / 60000);
@@ -848,29 +685,11 @@ const Sidebar = ({
     return (
         <aside className="sidebar-inner">
             <div className="sidebar-header">
-                <div className="sidebar-brand">
-                    <BrandMark size={16} />
-                    <h2 className="sidebar-heading">ZenMark</h2>
-                    <span className="sidebar-count">{activeNotes.length}</span>
-                </div>
-
+                <button className="sidebar-brand" onClick={onGoHome} title="Go to Home">
+                    <BrandMark size={22} />
+                    <span className="sidebar-heading">ZenMark</span>
+                </button>
                 <div className="sidebar-header-actions">
-                    <button
-                        className="icon-btn"
-                        onClick={onToggleTheme}
-                        title={theme === 'dark' ? 'Switch to Light Mode (Alt+T)' : 'Switch to Dark Mode (Alt+T)'}
-                    >
-                        {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-                    </button>
-
-                    <button
-                        className="icon-btn"
-                        onClick={() => handleCreateNewFolder(null)}
-                        title="New Folder"
-                    >
-                        <FolderPlus size={16} />
-                    </button>
-
                     <div style={{ position: 'relative' }}>
                         <button
                             className="sidebar-new-btn"
@@ -950,6 +769,22 @@ const Sidebar = ({
                     ) : null}
                 </div>
 
+                <nav className="workspace-nav" aria-label="Workspace">
+                    <button onClick={onGoHome} aria-current={currentPage === 'home' ? 'page' : undefined}>
+                        <House size={17} /> Home
+                    </button>
+                    <button onClick={() => onOpenDailyNote()} title="Open today's note (Alt+D)">
+                        <CalendarDays size={17} /> Daily note
+                    </button>
+                    <button onClick={onOpenTasks} aria-current={currentPage === 'tasks' ? 'page' : undefined}>
+                        <ListTodo size={17} /> Task board
+                        {totalUncheckedTasks > 0 && <span className="sidebar-tab-badge">{totalUncheckedTasks}</span>}
+                    </button>
+                    <button onClick={onOpenGraph} aria-current={currentPage === 'graph' ? 'page' : undefined}>
+                        <Network size={17} /> Note graph
+                    </button>
+                </nav>
+
                 <div className="sort-controls" ref={sortDropdownRef}>
                     <button
                         className="sort-trigger-btn"
@@ -984,7 +819,7 @@ const Sidebar = ({
                     )}
 
                     <button
-                        className="icon-btn"
+                        className="icon-btn order-toggle"
                         onClick={() => setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'))}
                         title={sortOrder === 'asc' ? 'Ascending' : 'Descending'}
                         style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px', padding: 0 }}
@@ -996,6 +831,9 @@ const Sidebar = ({
                                 transition: 'transform 0.15s',
                             }}
                         />
+                    </button>
+                    <button className="icon-btn" onClick={() => handleCreateNewFolder(null)} title="New Folder">
+                        <FolderPlus size={16} />
                     </button>
                 </div>
             </div>
@@ -1031,15 +869,13 @@ const Sidebar = ({
                     onClick={() => setActiveSidebarView('files')}
                 >
                     <span>Files</span>
+                    <span className="sidebar-count">{activeNotes.length}</span>
                 </button>
                 <button
                     className={`sidebar-tab ${activeSidebarView === 'tasks' ? 'active' : ''}`}
                     onClick={() => setActiveSidebarView('tasks')}
                 >
-                    <span>Tasks</span>
-                    {totalUncheckedTasks > 0 && (
-                        <span className="sidebar-tab-badge">{totalUncheckedTasks}</span>
-                    )}
+                    <span>Checklist</span>
                 </button>
             </div>
 
@@ -1064,11 +900,11 @@ const Sidebar = ({
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingLeft: '6px' }}>
                                     {group.tasks.map((task) => (
-                                        <label key={`${group.noteId}-${task.checkboxIndex}`} className="task-item-row">
+                                        <label key={task.id} className="task-item-row">
                                             <input
                                                 type="checkbox"
                                                 checked={false}
-                                                onChange={() => handleToggleTaskFromSidebar(group.note, task.checkboxIndex)}
+                                                onChange={() => onToggleTask(task)}
                                                 style={{ marginTop: '3px', cursor: 'pointer' }}
                                             />
                                             <span style={{ lineHeight: 1.4 }}>{task.text}</span>
@@ -1120,7 +956,9 @@ const Sidebar = ({
                         <>
                             {rootFolders.length === 0 && rootNotes.length === 0 && trashedNotes.length === 0 && (
                                 <div className="sidebar-empty-state">
-                                    No notes yet. Click <strong>New</strong> above to start writing.
+                                    <FolderOpen size={26} strokeWidth={1.4} />
+                                    <span>No notes yet</span>
+                                    <button onClick={() => onCreateNote('blank')}>Create your first note</button>
                                 </div>
                             )}
 
@@ -1256,54 +1094,10 @@ const Sidebar = ({
                 </div>
             )}
 
-            {(onOpenGraph || onOpenDailyNote || onOpenTasks) && (
-                <div className="sidebar-quick-nav" aria-label="Quick navigation">
-                    {onOpenGraph && (
-                        <button
-                            type="button"
-                            className="sidebar-quick-nav-btn"
-                            onClick={() => {
-                                onOpenGraph();
-                                if (isMobile) onCloseSidebar?.();
-                            }}
-                            title="Open Note Graph"
-                        >
-                            <Network size={13} />
-                            <span>Graph</span>
-                        </button>
-                    )}
-                    {onOpenDailyNote && (
-                        <button
-                            type="button"
-                            className="sidebar-quick-nav-btn"
-                            onClick={() => {
-                                onOpenDailyNote();
-                                if (isMobile) onCloseSidebar?.();
-                            }}
-                            title="Open Today's Daily Note (Alt+D)"
-                        >
-                            <CalendarDays size={13} />
-                            <span>Daily</span>
-                        </button>
-                    )}
-                    {onOpenTasks && (
-                        <button
-                            type="button"
-                            className="sidebar-quick-nav-btn"
-                            onClick={() => {
-                                onOpenTasks();
-                                if (isMobile) onCloseSidebar?.();
-                            }}
-                            title="Open Task Board"
-                        >
-                            <ListTodo size={13} />
-                            <span>Tasks</span>
-                        </button>
-                    )}
-                </div>
-            )}
-
             <div className="sidebar-footer">
+                <button className="icon-btn" onClick={onToggleTheme} title="Switch theme (Alt+T)">
+                    {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                </button>
                 <input
                     type="file"
                     ref={fileInputRef}

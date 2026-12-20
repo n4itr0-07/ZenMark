@@ -9,73 +9,19 @@ import {
     FileText,
     Folder,
     List,
+    Pencil,
+    Plus,
     Search,
     X,
 } from 'lucide-react';
 import '../styles/tasks.css';
 
-const CHECKBOX_LINE_RE = /^(\s*(?:[-*+]|\d+\.)\s+)\[([ xX])\](?:\s+(.*))?$/;
+import { TaskBadges, TaskPlanner } from './TaskPlanner';
+import { localDay } from '../lib/workspace';
+import { compareTasks, taskMatches, extractTasksFromNote } from '../lib/tasks';
+
 const INLINE_FORMAT_RE = /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
 const UNFILED_VALUE = '__unfiled__';
-
-function getFenceInfo(line) {
-    const match = line.match(/^(`{3,}|~{3,})/);
-    if (!match) return null;
-    return { char: match[1][0], length: match[1].length };
-}
-
-function extractTasksFromNote(note, folderName) {
-    if (!note || note.deletedAt || note.locked || typeof note.content !== 'string') {
-        return [];
-    }
-
-    const lines = note.content.split(/\r?\n/);
-    const tasks = [];
-    let openFence = null;
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const trimmed = line.trimStart();
-        const fence = getFenceInfo(trimmed);
-
-        if (fence) {
-            if (!openFence) {
-                openFence = fence;
-            } else if (
-                fence.char === openFence.char &&
-                fence.length >= openFence.length &&
-                trimmed.slice(fence.length).trim() === ''
-            ) {
-                openFence = null;
-            }
-            continue;
-        }
-
-        if (openFence) continue;
-
-        const match = line.match(CHECKBOX_LINE_RE);
-        if (!match) continue;
-
-        const text = (match[3] || '').trim();
-        if (!text) continue;
-
-        tasks.push({
-            id: `${note.id}:${i}`,
-            noteId: note.id,
-            noteTitle: (note.title && note.title.trim()) || 'Untitled Note',
-            folderId: note.folderId || null,
-            folderName: folderName || 'Unfiled',
-            tags: Array.isArray(note.tags)
-                ? note.tags.filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim())
-                : [],
-            lineIndex: i,
-            text,
-            done: match[2].toLowerCase() === 'x',
-        });
-    }
-
-    return tasks;
-}
 
 function renderTaskText(text) {
     const parts = text.split(INLINE_FORMAT_RE);
@@ -109,25 +55,11 @@ function renderTaskText(text) {
     });
 }
 
-function toggleTaskLine(content, lineIndex, nextDone) {
-    if (typeof content !== 'string') return null;
-    const segments = content.split(/(\r?\n)/);
-    const segmentIndex = lineIndex * 2;
-    const line = segments[segmentIndex];
-    if (typeof line !== 'string') return null;
-
-    const match = line.match(CHECKBOX_LINE_RE);
-    if (!match) return null;
-
-    const mark = nextDone ? 'x' : ' ';
-    const suffix = match[3] !== undefined ? ` ${match[3]}` : '';
-    segments[segmentIndex] = `${match[1]}[${mark}]${suffix}`;
-    return segments.join('');
-}
-
 const TaskRow = React.memo(({
     task,
     showOrigin,
+    today,
+    onPlan,
     onToggle,
     onSelectNote,
 }) => (
@@ -146,6 +78,7 @@ const TaskRow = React.memo(({
             <div className={`tasks-row-text${task.done ? ' done' : ''}`}>
                 {renderTaskText(task.text)}
             </div>
+            <TaskBadges task={task} today={today} />
             {showOrigin && (
                 <div className="tasks-row-meta">
                     <button
@@ -167,6 +100,10 @@ const TaskRow = React.memo(({
                 </div>
             )}
         </div>
+        <button className="icon-btn task-edit" title="Edit task" aria-label={'Edit ' + task.text}
+            onClick={() => onPlan(task)}>
+            <Pencil size={15} />
+        </button>
     </div>
 ));
 
@@ -175,10 +112,23 @@ TaskRow.displayName = 'TaskRow';
 function TasksView({
     notes = [],
     folders = [],
-    onUpdateNote,
+    onToggleTask,
+    onSaveTask,
     onSelectNote,
     onBack,
 }) {
+    const [editing, setEditing] = useState(null);
+    const [planFilter, setPlanFilter] = useState('all');
+    const [today, setToday] = useState(() => localDay(new Date()));
+    useEffect(() => {
+        const tick = () => setToday(localDay(new Date()));
+        const timer = setInterval(tick, 60000);
+        window.addEventListener('focus', tick);
+        return () => {
+            clearInterval(timer);
+            window.removeEventListener('focus', tick);
+        };
+    }, []);
     const [statusFilter, setStatusFilter] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedFolderId, setSelectedFolderId] = useState('all');
@@ -216,11 +166,6 @@ function TasksView({
         [notes]
     );
 
-    const noteById = useMemo(
-        () => new Map(activeNotes.map((n) => [n.id, n])),
-        [activeNotes]
-    );
-
     const folderNameById = useMemo(() => {
         const map = new Map();
         if (Array.isArray(folders)) {
@@ -240,7 +185,7 @@ function TasksView({
                 result.push(noteTasks[i]);
             }
         });
-        return result;
+        return result.sort(compareTasks);
     }, [activeNotes, folderNameById]);
 
     const stats = useMemo(() => {
@@ -296,6 +241,7 @@ function TasksView({
         const query = searchQuery.trim().toLowerCase();
 
         return allTasks.filter((task) => {
+            if (!taskMatches(task, planFilter, today)) return false;
             if (statusFilter === 'open' && task.done) return false;
             if (statusFilter === 'done' && !task.done) return false;
 
@@ -315,7 +261,7 @@ function TasksView({
 
             return true;
         });
-    }, [allTasks, statusFilter, effectiveFolderId, searchQuery]);
+    }, [allTasks, statusFilter, planFilter, today, effectiveFolderId, searchQuery]);
 
     const groupedByNote = useMemo(() => {
         const groups = new Map();
@@ -348,17 +294,6 @@ function TasksView({
         [filteredTasks]
     );
 
-    const handleToggleTask = useCallback((task) => {
-        if (!onUpdateNote) return;
-        const note = noteById.get(task.noteId);
-        if (!note) return;
-
-        const updatedContent = toggleTaskLine(note.content, task.lineIndex, !task.done);
-        if (updatedContent === null || updatedContent === note.content) return;
-
-        onUpdateNote({ ...note, content: updatedContent });
-    }, [noteById, onUpdateNote]);
-
     const handleToggleCollapse = useCallback((noteId) => {
         setCollapsedNotes((prev) => ({
             ...prev,
@@ -368,6 +303,7 @@ function TasksView({
 
     const handleClearFilters = useCallback(() => {
         setStatusFilter('all');
+        setPlanFilter('all');
         setSearchQuery('');
         setSelectedFolderId('all');
     }, []);
@@ -378,6 +314,15 @@ function TasksView({
 
     return (
         <div className="tasks-view">
+            {editing && <TaskPlanner task={editing === 'new' ? null : editing} notes={activeNotes}
+                onClose={() => setEditing(null)} onSave={async (task, details) => {
+                    const error = await onSaveTask(task, details);
+                    if (!error && !task) {
+                        handleClearFilters();
+                        if (details.noteId) setCollapsedNotes(prev => ({ ...prev, [details.noteId]: false }));
+                    }
+                    return error;
+                }} />}
             <header className="tasks-header">
                 <div className="tasks-header-left">
                     {onBack && (
@@ -397,6 +342,9 @@ function TasksView({
                     </div>
                 </div>
 
+                <button className="btn-primary task-add" onClick={() => setEditing('new')}>
+                    <Plus size={16} />New task
+                </button>
                 <div className="tasks-group-switch" role="group" aria-label="Group tasks">
                     <button
                         type="button"
@@ -461,7 +409,7 @@ function TasksView({
                                 role="tab"
                                 aria-selected={statusFilter === 'all'}
                                 className={`tasks-status-tab${statusFilter === 'all' ? ' active' : ''}`}
-                                onClick={() => setStatusFilter('all')}
+                                onClick={() => { setStatusFilter('all'); setPlanFilter('all'); }}
                             >
                                 <span>All</span>
                                 <span className="tasks-tab-count">{stats.total}</span>
@@ -481,7 +429,7 @@ function TasksView({
                                 role="tab"
                                 aria-selected={statusFilter === 'done'}
                                 className={`tasks-status-tab${statusFilter === 'done' ? ' active' : ''}`}
-                                onClick={() => setStatusFilter('done')}
+                                onClick={() => { setStatusFilter('done'); setPlanFilter('all'); }}
                             >
                                 <span>Done</span>
                                 <span className="tasks-tab-count">{stats.done}</span>
@@ -551,6 +499,18 @@ function TasksView({
                         </div>
                     </div>
 
+                    {hasAnyTasks && <div className="plan-filters" role="group" aria-label="Plan filters">
+                        {Object.entries({ all: 'Any date', late: 'Overdue', today: 'Today', upcoming: 'Upcoming', high: 'High priority' }).map(([key, label]) => (
+                            <button key={key} aria-pressed={planFilter === key} onClick={() => {
+                                setPlanFilter(key);
+                                if (key !== 'all') setStatusFilter('open');
+                            }}>
+                                {label}
+                                {key !== 'all' && <span>{allTasks.filter(t => taskMatches(t, key, today)).length}</span>}
+                            </button>
+                        ))}
+                    </div>}
+
                     {!hasAnyNotes && (
                         <div className="tasks-empty">
                             <div className="tasks-empty-icon">
@@ -582,7 +542,7 @@ function TasksView({
                             </div>
                             <h2 className="tasks-empty-title">No matching tasks</h2>
                             <p className="tasks-empty-desc">
-                                No tasks match the selected status, folder, or search query.
+                                Try another date, priority, status, folder or search.
                             </p>
                             <button type="button" className="tasks-empty-btn" onClick={handleClearFilters}>
                                 Clear filters
@@ -635,7 +595,9 @@ function TasksView({
                                                         key={task.id}
                                                         task={task}
                                                         showOrigin={false}
-                                                        onToggle={handleToggleTask}
+                                                        today={today}
+                                                        onPlan={setEditing}
+                                                        onToggle={onToggleTask}
                                                         onSelectNote={onSelectNote}
                                                     />
                                                 ))}
@@ -664,7 +626,9 @@ function TasksView({
                                                 key={task.id}
                                                 task={task}
                                                 showOrigin
-                                                onToggle={handleToggleTask}
+                                                today={today}
+                                                onPlan={setEditing}
+                                                onToggle={onToggleTask}
                                                 onSelectNote={onSelectNote}
                                             />
                                         ))}
@@ -689,7 +653,9 @@ function TasksView({
                                                 key={task.id}
                                                 task={task}
                                                 showOrigin
-                                                onToggle={handleToggleTask}
+                                                today={today}
+                                                onPlan={setEditing}
+                                                onToggle={onToggleTask}
                                                 onSelectNote={onSelectNote}
                                             />
                                         ))}

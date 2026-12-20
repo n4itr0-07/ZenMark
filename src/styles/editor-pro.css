@@ -1012,3 +1012,25 @@
     padding: 12px 12px 56px;
   }
 }
+
+/* Keep controls usable with the sidebar expanded on narrow tablets. */
+@media (min-width: 769px) and (max-width: 1000px) {
+  .editor-toolbar .file-title-input { min-width: 0; }
+  .editor-action-pill-label { display: none; }
+}
+
+@media (max-width: 768px) {
+  .editor-toolbar .toolbar-right .icon-btn,
+  .editor-toolbar .toolbar-left .icon-btn,
+  .editor-toolbar .view-mode-segment-btn {
+    min-height: 34px;
+  }
+
+  .editor-toolbar .toolbar-right .icon-btn,
+  .editor-toolbar .toolbar-left .icon-btn {
+    min-width: 34px;
+  }
+
+  .editor-toolbar .file-title-input { min-width: 0; }
+  .editor-fmt-bar .icon-btn { min-width: 36px; min-height: 36px; }
+}

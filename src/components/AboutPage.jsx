@@ -28,7 +28,7 @@ const FEATURES = [
     { icon: Share2, title: 'Encrypted Share Links', desc: 'Zero-knowledge sharing with optional expiry and password' },
     { icon: FolderTree, title: 'Folders, Tags & Graph', desc: 'Nested folders, tags, [[wiki-links]], Note Graph, and Task Board' },
     { icon: Sun, title: 'Light & Dark Themes', desc: 'Clean white and dark modes toggled with Alt+T' },
-    { icon: FileText, title: 'Templates & Daily Notes', desc: 'Daily Notes plus Blank, Meeting, To-Do, Journal, Project, and Code' },
+    { icon: FileText, title: 'Templates & Daily Notes', desc: 'Daily Notes plus Blank, Meeting, To-Do, Journal, Project, Study, and Code' },
     { icon: Pin, title: 'Pin & Sort Notes', desc: 'Pin priority notes and sort by date, title, or size' },
     { icon: Clock, title: 'Word Count & Reading Time', desc: 'Live word, character, line, and read-time metrics' },
     { icon: Copy, title: 'Duplicate & Print', desc: 'Clone notes in one click or print formatted output' },

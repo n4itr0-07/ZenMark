@@ -1,3 +1,4 @@
+import { FocusTimerButton } from './FocusTimer';
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import {
     Eye,
@@ -56,6 +57,7 @@ import {
 } from 'lucide-react';
 import MarkdownRenderer, { extractHeadings } from './MarkdownRenderer';
 import CodeEditor from './CodeEditor';
+import { toggleTaskLine } from '../lib/tasks';
 import { getNoteHistory } from '../lib/storage';
 import { saveImageAsset, extractInlineDataImages } from '../lib/images';
 import { exportNoteAsHtml } from '../lib/exportHtml';
@@ -634,38 +636,13 @@ const Editor = ({
         }
     }, [isCompactingImages, showImageNotice]);
 
-    const handleToggleCheckbox = useCallback((index) => {
+    const handleToggleCheckbox = useCallback((lineIndex, done) => {
         const current = activeNoteRef.current;
         if (!current || current.deletedAt) return;
-
-        const lines = (current.content || '').split('\n');
-        let currentIndex = 0;
-        let inCodeBlock = false;
-        const checkboxRegex = /^(\s*([-*+]|\d+\.)\s+\[)([ xX])(\]\s+(.*))$/;
-
-        const newLines = lines.map((line) => {
-            const trimmed = line.trim();
-            if (trimmed.startsWith('```')) {
-                inCodeBlock = !inCodeBlock;
-            }
-            if (!inCodeBlock) {
-                const match = line.match(checkboxRegex);
-                if (match) {
-                    if (currentIndex === index) {
-                        const newStatus = match[3].trim() === '' ? 'x' : ' ';
-                        line = `${match[1]}${newStatus}${match[4]}`;
-                    }
-                    currentIndex++;
-                }
-            }
-            return line;
-        });
-
-        onUpdateNoteRef.current({
-            ...current,
-            content: newLines.join('\n'),
-            updatedAt: new Date().toISOString(),
-        });
+        const content = toggleTaskLine(current.content, lineIndex, done);
+        if (content !== null && content !== current.content) {
+            onUpdateNoteRef.current({ ...current, content }, true);
+        }
     }, []);
 
     const handleImageClick = useCallback((src, alt) => {
@@ -1056,6 +1033,7 @@ const Editor = ({
 
     useEffect(() => {
         const handleKeyDown = (e) => {
+            if (document.querySelector('dialog[open]')) return;
             const current = activeNoteRef.current;
             if (!current || (current.format || 'markdown') !== 'markdown' || current.deletedAt) return;
             const editorEl = editorRef.current?.getElement?.();
@@ -2444,6 +2422,7 @@ const Editor = ({
                     <span style={{ color: 'var(--primary-color)' }}>{readingTime}</span>
                 </div>
                 <div className="status-bar-right">
+                    <FocusTimerButton />
                     <button
                         type="button"
                         onClick={onOpenShortcuts}

@@ -17,8 +17,9 @@ import {
     Lightbulb,
     ShieldAlert,
 } from 'lucide-react';
-import Mermaid from './Mermaid';
 import { isImageRef, extractImageId, getImageAsset } from '../lib/images';
+
+const Mermaid = React.lazy(() => import('./Mermaid'));
 
 const LANGUAGE_NAMES = {
     js: 'JavaScript',
@@ -247,15 +248,16 @@ export function safeUrlTransform(url, key) {
 function rehypeZenMarkMetadata() {
     return (tree) => {
         const headingCounts = { h1: 0, h2: 0, h3: 0 };
-        let checkboxIndex = 0;
-
-        const visit = (node, insideBlockquote = false) => {
+        // Use Markdown source positions so fenced examples never shift the target.
+        const visit = (node, insideBlockquote = false, taskLine = null) => {
             if (!node || typeof node !== 'object') return;
 
             let nextInsideBlockquote = insideBlockquote;
             if (node.type === 'element') {
                 const tag = node.tagName;
-                if (tag === 'blockquote') {
+                if (tag === 'li') {
+                    taskLine = node.position?.start?.line ?? null;
+                } else if (tag === 'blockquote') {
                     nextInsideBlockquote = true;
                 } else if (!insideBlockquote && (tag === 'h1' || tag === 'h2' || tag === 'h3')) {
                     headingCounts[tag] += 1;
@@ -266,15 +268,14 @@ function rehypeZenMarkMetadata() {
                 } else if (tag === 'input' && node.properties?.type === 'checkbox') {
                     node.properties = {
                         ...node.properties,
-                        dataCheckboxIndex: checkboxIndex,
+                        dataTaskLine: taskLine,
                     };
-                    checkboxIndex += 1;
                 }
             }
 
             if (Array.isArray(node.children)) {
                 for (const child of node.children) {
-                    visit(child, nextInsideBlockquote);
+                    visit(child, nextInsideBlockquote, taskLine);
                 }
             }
         };
@@ -802,7 +803,11 @@ function MarkdownRenderer({
                 const codeString = extractNodeText(codeNode).replace(/\n$/, '');
 
                 if (language.toLowerCase() === 'mermaid') {
-                    return <Mermaid chart={codeString} theme={activeTheme} />;
+                    return (
+                        <React.Suspense fallback={<pre>{codeString}</pre>}>
+                            <Mermaid chart={codeString} theme={activeTheme} />
+                        </React.Suspense>
+                    );
                 }
 
                 return (
@@ -897,22 +902,12 @@ function MarkdownRenderer({
                 }
 
                 const inputProps = { ...props };
-                const rawIndex = inputProps['data-checkbox-index'];
-                delete inputProps['data-checkbox-index'];
+                const line = Number(inputProps['data-task-line']);
+                delete inputProps['data-task-line'];
                 delete inputProps.disabled;
-
-                const parsedIndex =
-                    rawIndex !== undefined && rawIndex !== null && rawIndex !== ''
-                        ? Number(rawIndex)
-                        : NaN;
-                const checkboxIndex = Number.isInteger(parsedIndex) && parsedIndex >= 0
-                    ? parsedIndex
-                    : -1;
-                const canToggle = Boolean(
-                    interactiveCheckboxes &&
-                    typeof onToggleCheckbox === 'function' &&
-                    checkboxIndex >= 0
-                );
+                delete inputProps.node;
+                const canToggle = interactiveCheckboxes && typeof onToggleCheckbox === 'function'
+                    && Number.isInteger(line) && line > 0;
 
                 if (canToggle) {
                     return (
@@ -920,7 +915,7 @@ function MarkdownRenderer({
                             {...inputProps}
                             type="checkbox"
                             checked={Boolean(checked)}
-                            onChange={() => onToggleCheckbox(checkboxIndex)}
+                            onChange={() => onToggleCheckbox(line - 1, !checked)}
                             className="md-task-checkbox"
                         />
                     );
