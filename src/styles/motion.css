@@ -1,0 +1,149 @@
+.home-hero { --shade: #0c2423; --glint: #ffef9b; }
+.home-hero[data-scene="sunset"] { --shade: #24152f; --glint: #ffcf91; }
+.home-hero[data-scene="lunar"] { --shade: #10132f; --glint: #cabaff; }
+.home-hero[data-scene="aurora"] { --shade: #0a1d32; --glint: #acffe6; }
+.home-hero:not([data-scene="forest"]) .hero-content h1 span { color: var(--glint); }
+.home-hero:not([data-scene="forest"]) .hero-actions button:first-child { background: var(--glint); color: var(--shade); }
+.home-hero:not([data-scene="forest"]) .hero-actions button:not(:first-child) { background: color-mix(in srgb, var(--shade) 76%, transparent); }
+.hero-content p { color: #f1f8f4e0; }
+.hero-content h1 { max-width: 65%; overflow-wrap: anywhere; text-shadow: 0 2px 14px #0003; }
+.home .personalize-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  border: 1px solid #ffffff40;
+  background: #05131e94;
+  padding: 8px 11px;
+  border-radius: 20px;
+  font: 500 12px var(--font-sans);
+  backdrop-filter: blur(10px);
+}
+.home .personalize-btn:hover { background: #05131ee0; }
+.landscape { position: relative; overflow: hidden; pointer-events: none; }
+.landscape canvas { width: 100%; height: 100%; display: block; }
+.appearance-form { display: grid; gap: 15px; font-size: 14px; font-weight: 550; }
+.appearance-form label:first-child { display: grid; gap: 7px; }
+.appearance-form fieldset { border: 0; min-width: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.appearance-form legend { margin-bottom: 8px; }
+.appearance-form fieldset button {
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  color: inherit;
+  font: 500 13px var(--font-sans);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.appearance-form fieldset button[aria-pressed="true"] { outline: 2px solid var(--primary-color); background: var(--primary-soft); }
+.appearance-form button .landscape { height: clamp(52px, 10dvh, 85px); }
+.appearance-form fieldset button > span { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 3px; }
+.motion-choice { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.workspace-dialog .motion-choice input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--primary-color); }
+.appearance-form small { color: var(--text-secondary); font-size: 12px; font-weight: 400; margin-top: -8px; }
+@container (max-width: 720px) {
+  .personalize-btn span { display: none; }
+  .home .personalize-btn { padding: 10px; top: 10px; right: 10px; }
+  .hero-content h1 { max-width: 78%; }
+}
+@container (max-width: 480px) {
+  .hero-content h1 { max-width: 90%; text-shadow: 0 2px 6px #07112b80; }
+  .hero-content p { max-width: calc(100% - 30px); }
+}
+
+@keyframes zm-rise { from { opacity: 0; translate: 0 9px; } }
+@keyframes zm-fade { from { opacity: 0; } }
+@keyframes zm-card { from { opacity: 0; translate: 14px 4px; rotate: 1.4deg; } }
+@keyframes zm-pop { from { scale: .94; opacity: 0; } 65% { scale: 1.008; } }
+@keyframes zm-check { 0% { scale: .65; } 55% { scale: 1.26; } }
+@keyframes zm-sparks {
+  from { transform: translateY(24px); opacity: 0; }
+  30% { opacity: 1; }
+  to { transform: translateY(64px) rotate(140deg); opacity: 0; }
+}
+@keyframes zm-star {
+  0%, 78% { translate: 0 0; opacity: 0; }
+  81% { opacity: .94; }
+  90%,100% { translate: -160px 72px; opacity: 0; }
+}
+@keyframes zm-drift {
+  0%,100% { translate: 0 18px; opacity: 0; }
+  40% { opacity: .85; }
+  75% { translate: 14px -16px; opacity: 0; }
+}
+@keyframes zm-light { 50% { opacity: .25; scale: .82 1; } }
+@keyframes zm-breathe { 50% { box-shadow: 0 0 0 10px var(--primary-soft); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) {
+    .home-hero .landscape { animation: zm-fade .55s ease-out; }
+    .landscape .mote {
+      position: absolute;
+      border-radius: 50%;
+      width: 2px;
+      height: 2px;
+      background: var(--glint);
+      box-shadow: 0 0 5px 1px var(--glint);
+      animation: zm-drift ease-in-out infinite;
+    }
+    .landscape .shooting-star {
+      position: absolute;
+      left: 91%;
+      top: 4%;
+      width: 62px;
+      height: 1px;
+      rotate: -24deg;
+      background: linear-gradient(90deg, white, transparent);
+      animation: zm-star 8s linear infinite -3s;
+    }
+    .landscape .water-light {
+      position: absolute;
+      left: 74%;
+      top: 71%;
+      width: 8%;
+      height: 25%;
+      translate: -50% 0;
+      background: radial-gradient(ellipse, var(--glint), transparent 70%);
+      opacity: .06;
+      animation: zm-light 3.2s ease-in-out infinite;
+    }
+    .hero-content, .home-stack > * { animation: zm-rise .38s cubic-bezier(.2,.7,.25,1) backwards; }
+    .home-stack > :first-child { animation-delay: .04s; }
+    .home-stack > :nth-child(2) { animation-delay: .09s; }
+    .home-stack > :nth-child(n+3) { animation-delay: .14s; }
+    .app-container > :is(.tasks-view,.graph-view,.main-content), .workspace-dialog::backdrop { animation: zm-fade .24s ease-out; }
+    .workspace-dialog[open] { animation: zm-pop .26s ease-out; }
+    .review-sheet, .month-grid { animation: zm-card .28s ease-out; }
+    .agenda-list, .home .plan-fields, .study-results, .deck-builder, .deck-library, .practice { animation: zm-rise .22s ease-out; }
+    .study-trophy svg, .workspace-nav button[aria-current] svg { animation: zm-check .36s ease; }
+    .study-trophy span { animation: zm-sparks .64s .1s ease-out; }
+    .review-card { translate: var(--drag, 0px) 0; transition: translate .18s; }
+    .review-card:active { transition: none; }
+    .tasks-check-btn.checked { animation: zm-check .25s ease; }
+    .timer-face:has([data-running="true"]) { animation: zm-breathe 5s ease-in-out infinite; }
+    .home button:enabled:active, .workspace-nav button:active, .workspace-dialog .btn-primary:active { scale: .97; }
+    .hero-actions button, .template-grid button, .home .study-banner, .home-note, .capture-save svg,
+    .workspace-nav button svg, .template-grid button span, .personalize-btn svg, .home .capture-form {
+      transition: translate .2s, scale .15s, rotate .25s, box-shadow .2s, border-color .2s, background-color .2s, color .2s;
+    }
+    .home .capture-form:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent); }
+    @media (hover: hover) {
+      .hero-actions button:hover, .template-grid button:hover, .home .study-banner:hover { translate: 0 -2px; box-shadow: 0 6px 12px #0001; }
+      .home-note:hover, .workspace-nav button:hover svg { translate: 3px 0; }
+      .template-grid button:hover span, .personalize-btn:hover svg { rotate: -9deg; scale: 1.08; }
+      .capture-save:enabled:hover svg { translate: 2px -2px; }
+    }
+  }
+}
+html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after,
+html[data-motion="off"] dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -3,6 +3,7 @@ import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import AboutPage from './components/AboutPage';
 import WelcomeScreen from './components/WelcomeScreen';
+import Flashcards from './components/Flashcards';
 import GraphView from './components/GraphView';
 import TasksView from './components/TasksView';
 import ShareModal from './components/ShareModal';
@@ -15,6 +16,7 @@ import { parseRoute, buildNotePath, navigateTo, VALID_VIEW_MODES } from './lib/r
 import { encryptContent, decryptContent } from './lib/crypto';
 import { backupNotes, createNoteWriter } from './lib/notePersistence';
 import { localDay } from './lib/workspace';
+import { readAppearance, saveAppearance } from './lib/appearance';
 import { appendTask, changeTask, parseTaskText, taskText, toggleTaskLine } from './lib/tasks';
 import Modal from './components/Modal';
 
@@ -41,6 +43,11 @@ function App() {
   const [showAbout, setShowAbout] = useState(() => initialRoute.page === 'about');
   const [showGraph, setShowGraph] = useState(() => initialRoute.page === 'graph');
   const [showTasks, setShowTasks] = useState(() => initialRoute.page === 'tasks');
+  const [studying, setStudying] = useState(false);
+  const [appearance, setAppearance] = useState(readAppearance);
+  useEffect(() => {
+    document.documentElement.dataset.motion = appearance.motion ? 'on' : 'off';
+  }, [appearance.motion]);
   const [saveStates, setSaveStates] = useState({});
   const [captureDraft, setCaptureDraft] = useState({ text: '', checklist: false });
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
@@ -495,18 +502,37 @@ function App() {
     return '';
   }, []);
 
+  const applyAppearance = useCallback(value => {
+    setAppearance(value);
+    try {
+      saveAppearance(value);
+    } catch {
+      showToast('Appearance changed for this session only. Storage unavailable.', 'info');
+    }
+  }, [showToast]);
+
+  const openCards = useCallback(() => {
+    setSidebarOpen(false);
+    setStudying(true);
+  }, []);
+
+  const createWorkspaceNote = useCallback(async (title, content) => {
+    const note = await createNewNote('markdown', 'blank', { title, content });
+    setNotes(prev => [note, ...prev]);
+    return note;
+  }, []);
+
   const handleCapture = useCallback(async (content, checklist) => {
     if (!content.trim()) return;
     const title = deriveTitle(checklist ? parseTaskText(content.split('\n', 1)[0].replace(/^- \[[ xX]\] /, '')).text : content);
     try {
-      const note = await createNewNote('markdown', 'blank', { title, content });
-      setNotes(prev => [note, ...prev]);
+      await createWorkspaceNote(title, content);
       setCaptureDraft(prev => ({ checklist: prev.checklist, text: '' }));
       showToast(checklist ? 'Checklist saved.' : 'Note saved.', 'success');
     } catch {
       showToast('Could not save. Your draft is still here.', 'error');
     }
-  }, [deriveTitle, showToast]);
+  }, [createWorkspaceNote, deriveTitle, showToast]);
 
   const persistEdit = useCallback(async (note) => {
     const id = note.id;
@@ -1311,6 +1337,7 @@ function App() {
           style={!isMobile ? { width: fittedSidebarWidth, minWidth: fittedSidebarWidth, position: 'relative' } : {}}
         >
           <Sidebar
+            onOpenCards={openCards}
             onGoHome={handleGoHome}
             currentPage={showTasks ? 'tasks' : showGraph ? 'graph' : showAbout ? 'about' : activeNote ? 'note' : 'home'}
             notes={notes}
@@ -1391,6 +1418,9 @@ function App() {
         />
       ) : !activeNote ? (
         <WelcomeScreen
+          appearance={appearance}
+          onAppearanceChange={applyAppearance}
+          onOpenCards={openCards}
           onOpenPalette={() => setIsPaletteOpen(true)}
           draft={captureDraft}
           onDraftChange={setCaptureDraft}
@@ -1482,6 +1512,10 @@ function App() {
         isOpen={isShortcutsOpen}
         onClose={() => setIsShortcutsOpen(false)}
       />
+
+      {studying && (
+        <Flashcards notes={notes} onSave={createWorkspaceNote} onSelectNote={handleSelectNote} onClose={() => setStudying(false)} />
+      )}
 
       <CommandPalette
         isOpen={isPaletteOpen}

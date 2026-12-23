@@ -274,6 +274,9 @@ Brief description of what this project is about.
 - [ ] What can I explain from memory?
 - [ ] What needs another look?
 
+## Flashcards
+Write one \`Question :: Answer\` per line below.
+
 ## Examples
 
 ## Summary

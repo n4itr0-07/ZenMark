@@ -47,6 +47,14 @@
   </thead>
   <tbody>
     <tr>
+      <td><strong>Flashcards</strong></td>
+      <td>Open Flashcards from Home or the sidebar. Create a deck or write one <code>Question :: Answer</code> pair per line in a note. Locked and deleted notes are excluded. Shuffle a deck or study all cards together. Use Space to flip, then swipe or press left for Again and right for Got it. Retry missed cards at the end of each round.</td>
+    </tr>
+    <tr>
+      <td><strong>Personalization</strong></td>
+      <td>Use the paintbrush on Home to pick a landscape, customize your greeting or turn off workspace animations. Settings stay in this browser. The device’s reduced motion preference takes priority.</td>
+    </tr>
+    <tr>
       <td><strong>Task planning</strong></td>
       <td>Set deadlines and high priority in Quick capture or on the task board. Use the pencil to edit a task in its source note. The calendar’s Agenda view shows open tasks by day. In Markdown, use trailing markers like <code>- [ ] Read chapter @due(2027-04-06) @high</code>.</td>
     </tr>

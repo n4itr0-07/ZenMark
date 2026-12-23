@@ -1,0 +1,138 @@
+.home .study-banner, .deck-library .study-all {
+  --violet: #c2afff;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 18px;
+  background: radial-gradient(ellipse 200px 120px at 9% 120%, #7753db45, transparent),
+    linear-gradient(110deg, #a382ff13, #824cf607), var(--panel, var(--bg-card));
+  border: 1px solid #ab90ff33;
+  border-radius: 13px;
+  padding: 15px 20px;
+  font: 600 16px var(--font-sans);
+  letter-spacing: -.02em;
+  text-align: left;
+}
+[data-theme="light"] :is(.home .study-banner, .deck-library .study-all) { --violet: #6544b8; }
+.study-banner > span:last-child, .deck-library .study-all > svg {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--violet);
+  font-size: 13px;
+  gap: 5px;
+}
+.study-banner small {
+  display: block;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--quiet);
+  margin-top: 3px;
+}
+.card-art { position: relative; display: block; width: 58px; height: 46px; flex: none; }
+.card-art span {
+  position: absolute;
+  inset: 1px 9px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: linear-gradient(135deg,#af95ff,#7451d3);
+  border: 1px solid #ffffff80;
+  box-shadow: 0 3px 7px #1e0d4836;
+  transform: rotate(-24deg) translateX(-7px);
+  transition: transform .38s cubic-bezier(.18,.9,.28,1.38);
+}
+.card-art span:nth-child(2) { transform: rotate(-4deg); background: #ac92fc; }
+.card-art span:last-child { transform: rotate(12deg) translateX(8px); background: linear-gradient(130deg,#fff,#d3c2ff); color: #734cd5; }
+button:hover .card-art span:first-child { transform: rotate(-36deg) translate(-11px,-6px); }
+button:hover .card-art span:nth-child(2) { transform: translateY(-6px); }
+button:hover .card-art span:last-child { transform: rotate(22deg) translate(11px,-6px); }
+.home .study-banner:hover, .deck-library .study-all:hover { border-color: var(--violet); }
+
+.workspace-dialog:has(:is(.practice, .study-results, .deck-builder, .deck-library)) { width: min(490px, calc(100% - 24px)); }
+.deck-builder, .deck-builder label, .deck-library, .practice, .study-results { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
+.deck-builder label { gap: 7px; font-size: 14px; font-weight: 550; }
+.deck-builder textarea {
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 12px;
+  font: 16px/1.5 var(--font-sans);
+  resize: vertical;
+  min-height: 98px;
+  color: inherit;
+  background: var(--bg-app);
+}
+.deck-builder small, .deck-library small, .study-hints, .swipe-hints, .study-results p, .deck-toolbar {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.deck-builder [role="alert"] { color: var(--danger); }
+.workspace-dialog :is(.practice, .deck-builder) footer button { flex: 1; }
+.deck-library button, .deck-toolbar button, .review-card {
+  background: transparent;
+  border: 0;
+  font: 550 14px var(--font-sans);
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.deck-row, .deck-row button, .deck-toolbar, .deck-toolbar button { display: flex; align-items: center; gap: 8px; }
+.deck-row, .deck-toolbar { justify-content: space-between; }
+.deck-row button, .deck-toolbar button { padding: 8px; border-radius: 8px; min-height: 38px; }
+.deck-row button:first-child { flex: 1; }
+.deck-row button:hover, .deck-toolbar button:is(:hover,[aria-pressed="true"]) { background: var(--primary-soft); color: var(--primary-color); }
+.deck-row + .deck-row { margin-top: -8px; }
+.deck-row span, .review-side small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deck-row small { flex: none; margin-left: auto; }
+.deck-row svg { flex: none; }
+.round-track { border-radius: 4px; height: 4px; background: var(--border-subtle); }
+.round-track span { display: block; background: var(--primary-color); height: 100%; border-radius: inherit; transition: width .3s; }
+.review-card { perspective: 1050px; border-radius: 18px; margin: 6px 0; touch-action: pan-y pinch-zoom; user-select: none; }
+.review-card:focus-visible { outline-offset: 4px; outline: 2px solid var(--border-strong); }
+.review-sheet { display: block; }
+.review-sides {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform .46s cubic-bezier(.22,.7,.18,1);
+}
+.review-card[aria-pressed="true"] .review-sides { transform: rotateY(180deg); }
+.review-side {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: clamp(200px, 36dvh, 310px);
+  padding: 22px 16px;
+  border-radius: 18px;
+  border: 1px solid #a893f166;
+  background: radial-gradient(ellipse at 0 0, #a367ff36, transparent 80%), var(--bg-card);
+  backface-visibility: hidden;
+}
+.review-side:last-child {
+  transform: rotateY(180deg);
+  border-color: var(--border-active);
+  background: radial-gradient(ellipse at 100% 0, #19d87a36, transparent 80%), var(--bg-card);
+}
+.review-side small { max-width: 100%; font-size: 13px; }
+.review-side strong { overflow-wrap: anywhere; line-height: 1.35; font-size: clamp(19px, 4vw, 24px); letter-spacing: -.025em; }
+.review-side > span { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: 13px; }
+.study-hints, .study-results { text-align: center; }
+.study-results { padding: 20px 0; }
+.study-trophy { position: relative; margin: auto; color: var(--warning); }
+.study-trophy span { position: absolute; top: 50%; left: 50%; height: 7px; width: 4px; border-radius: 2px; background: currentColor; opacity: 0; }
+.study-trophy span:nth-child(odd) { color: var(--primary-color); }
+.swipe-hints { display: none; text-align: center; }
+.study-results h3 { font-size: 24px; letter-spacing: -.035em; }
+@media (hover: none) {
+  .study-hints { display: none; }
+  .swipe-hints { display: block; }
+}
+@container (max-width: 480px) {
+  .home .study-banner { padding: 12px; gap: 10px; font-size: 15px; }
+  .study-banner small { font-size: 12px; }
+  .study-banner > span:last-child { font-size: 0; gap: 0; }
+  .study-banner .card-art { scale: .86; }
+}

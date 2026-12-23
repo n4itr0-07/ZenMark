@@ -1,10 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Pause, Play, RotateCcw, Timer } from 'lucide-react';
+import { Coffee, Hourglass, Pause, Play, RotateCcw, Timer } from 'lucide-react';
 import { clockLabel, newClock, readClock, toggleClock } from '../lib/timer';
 import WorkspaceDialog from './WorkspaceDialog';
 
 const TimerContext = createContext(null);
 const storageKey = 'zenmark-session-clock';
+const presets = [
+    [25, 'Focus', <Timer size={15} aria-hidden="true" />],
+    [50, 'Long focus', <Hourglass size={15} aria-hidden="true" />],
+    [5, 'Break', <Coffee size={15} aria-hidden="true" />],
+];
 
 function restoreClock() {
     try {
@@ -74,16 +79,19 @@ export default function FocusTimerProvider({ children }) {
             {visible && (
                 <WorkspaceDialog title="Focus timer" onClose={() => setVisible(false)}>
                     <div className="timer-face" style={{ '--elapsed': (1 - remaining / (minutes * 60)) * 360 + 'deg' }}>
-                        <div>
+                        <div data-running={!!deadline}>
                             <strong role="timer">{label}</strong>
                             <span role="status">{complete ? 'Time’s up' : deadline ? 'In progress' : active ? 'Paused' : 'Ready'}</span>
                         </div>
                     </div>
-                    <div className="timer-options">
-                        {[[25, 'Focus'], [50, 'Long focus'], [5, 'Break']].map(([duration, name]) => (
+                    <div className="timer-options" role="group" aria-label="Timer presets">
+                        {presets.map(([duration, name, icon]) => (
                             <button key={duration} disabled={!!deadline} aria-pressed={minutes === duration}
+                                aria-label={name + ' ' + duration + ' min'} title={name}
                                 onClick={() => choose(duration)}>
-                                {name}<span>{duration} min</span>
+                                {icon}
+                                <span className="timer-preset-name">{name}</span>
+                                <span className="timer-duration">{duration} min</span>
                             </button>
                         ))}
                     </div>
@@ -91,7 +99,7 @@ export default function FocusTimerProvider({ children }) {
                         e.preventDefault();
                         choose(Number(custom));
                     }}>
-                        <input aria-label="Custom minutes" placeholder="1–180 min" type="number" min="1" max="180"
+                        <input aria-label="Custom minutes" placeholder="1–180 min" type="number" inputMode="numeric" min="1" max="180"
                             required disabled={!!deadline} value={custom} onChange={e => setCustom(e.target.value)} />
                         <button disabled={!!deadline || !custom} className="btn-secondary">Set minutes</button>
                     </form>
@@ -101,7 +109,7 @@ export default function FocusTimerProvider({ children }) {
                             {deadline ? <Pause size={16} /> : <Play size={16} />}{action}
                         </button>
                     </div>
-                    <p className="timer-help">Close this panel to keep writing. The timer continues in this tab.</p>
+                    <p className="timer-help">The timer keeps running in this tab.</p>
                 </WorkspaceDialog>
             )}
         </TimerContext.Provider>
