@@ -32,6 +32,7 @@ import {
     Command,
     Network,
     ListTodo,
+    Layers,
     CalendarDays,
     House,
 } from 'lucide-react';
@@ -497,6 +498,7 @@ const Sidebar = ({
     onOpenCommandPalette,
     onOpenGraph,
     onOpenTasks,
+    onOpenCards,
     onOpenDailyNote,
 }) => {
     const [search, setSearch] = useState('');
@@ -780,6 +782,7 @@ const Sidebar = ({
                         <ListTodo size={17} /> Task board
                         {totalUncheckedTasks > 0 && <span className="sidebar-tab-badge">{totalUncheckedTasks}</span>}
                     </button>
+                    <button onClick={onOpenCards}><Layers size={17} /> Flashcards</button>
                     <button onClick={onOpenGraph} aria-current={currentPage === 'graph' ? 'page' : undefined}>
                         <Network size={17} /> Note graph
                     </button>

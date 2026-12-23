@@ -1,13 +1,15 @@
 import { FocusTimerButton } from './FocusTimer';
+import { StudyBanner } from './Flashcards';
 import { getCleanNotePreview } from '../lib/notePreview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Activity, ArrowRight, ArrowUpRight, CalendarDays, CheckSquare, ChevronLeft, ChevronRight,
     Clock, FileText, Info, Keyboard, LayoutGrid, ListChecks, Lock, Menu, Moon, Network,
-    PanelLeft, PanelLeftClose, Pin, Plus, Search, Send, Sun, Upload, Zap,
+    PanelLeft, PanelLeftClose, Pin, Plus, Search, Send, Sun, Upload, Zap, Paintbrush,
 } from 'lucide-react';
 import BrandMark from './BrandMark';
 import Landscape from './Landscape';
+import Personalize from './Personalize';
 import { TEMPLATES } from './templates';
 import { TaskBadges, TaskFields } from './TaskPlanner';
 import { compareTasks, extractTasksFromNote } from '../lib/tasks';
@@ -136,7 +138,7 @@ function DailyCalendar({ now, titles, onOpen, tasks, onToggle, onSelect }) {
                     <button title="Previous month" onClick={() => shift(-1)}><ChevronLeft size={16} /></button>
                     <button title="Next month" onClick={() => shift(1)}><ChevronRight size={16} /></button>
                 </div>
-                <div className="month-grid">
+                <div className="month-grid" key={month.getFullYear() + '-' + month.getMonth()}>
                     {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(day => <span key={day}>{day}</span>)}
                     {calendarDays(month).map(date => {
                         const key = localDay(date);
@@ -281,11 +283,13 @@ function WorkspaceActivity({ notes, now, onGraph }) {
 }
 
 export default function WelcomeScreen({
-    notes, onSelectNote, onCreateNote, onOpenDailyNote, onOpenGraph, onOpenTasks,
+    notes, onSelectNote, onCreateNote, onOpenDailyNote, onOpenGraph, onOpenTasks, onOpenCards,
     onImportFile, isMobile, sidebarVisible, onOpenSidebar, theme, onToggleTheme,
     onOpenPalette, onShowAbout, draft, onDraftChange, onCapture, onToggleTask, onOpenShortcuts,
+    appearance, onAppearanceChange,
 }) {
     const fileInput = useRef(null);
+    const [personalizing, setPersonalizing] = useState(false);
     const [now, setNow] = useState(() => new Date());
     useEffect(() => {
         const tick = () => setNow(new Date());
@@ -306,6 +310,7 @@ export default function WelcomeScreen({
     const standalone = !sidebarVisible || isMobile;
 
     return (
+        <>
         <main className="home">
             <header className="home-top">
                 <button className="icon-btn" onClick={onOpenSidebar} title={standalone ? 'Open sidebar' : 'Hide sidebar'}>
@@ -322,11 +327,15 @@ export default function WelcomeScreen({
             </header>
             <div className="home-scroll">
                 <div className="home-body">
-                    <section className="home-hero">
-                        <Landscape />
+                    <section className="home-hero" data-scene={appearance.scene}>
+                        <Landscape scene={appearance.scene} animate={appearance.motion} />
+                        <button className="personalize-btn" title="Personalize Home" aria-label="Personalize Home"
+                            onClick={() => setPersonalizing(true)}>
+                            <Paintbrush size={15} /><span>Customize</span>
+                        </button>
                         <div className="hero-content">
                             <p><CalendarDays size={15} />{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-                            <h1>Good {period}<span>.</span></h1>
+                            <h1>Good {period}{appearance.name && ', ' + appearance.name}<span>.</span></h1>
                             <div className="hero-actions">
                                 <button onClick={() => onCreateNote('blank')}><Plus size={17} />New note</button>
                                 <button onClick={() => onOpenDailyNote()}><CalendarDays size={16} />Daily note</button>
@@ -338,6 +347,7 @@ export default function WelcomeScreen({
                     <div className="home-columns">
                         <div className="home-stack">
                             <Capture draft={draft} onChange={onDraftChange} onCapture={onCapture} />
+                            <StudyBanner notes={recent} onOpen={onOpenCards} />
                             {!!recent.length && <NoteList notes={recent} onSelect={onSelectNote} />}
                             <section>
                                 <h2><LayoutGrid />Templates</h2>
@@ -369,5 +379,8 @@ export default function WelcomeScreen({
                 </div>
             </div>
         </main>
+        {personalizing && <Personalize appearance={appearance} onSave={onAppearanceChange}
+            onClose={() => setPersonalizing(false)} />}
+        </>
     );
 }

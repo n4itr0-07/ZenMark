@@ -96,7 +96,7 @@
   background: #102b27;
 }
 
-.home-hero canvas, .home-hero::after {
+.home-hero .landscape, .home-hero::after {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -106,7 +106,7 @@
 
 .home-hero::after {
   content: '';
-  background: linear-gradient(90deg, #0c2423 0%, #0c2423ed 18%, #0c2423a1 37%, transparent 66%);
+  background: linear-gradient(90deg, var(--shade) 0%, color-mix(in srgb, var(--shade) 93%, transparent) 18%, color-mix(in srgb, var(--shade) 63%, transparent) 37%, transparent 66%);
   box-shadow: inset 0 0 0 1px #c4ffe317;
   border-radius: inherit;
 }
@@ -286,7 +286,7 @@
   .month-grid button { min-height: 42px; }
   .capture-form textarea { font-size: 16px; }
   .capture-bar button { min-height: 36px; }
-  .home-hero::after { background: linear-gradient(90deg, #0c2423f5, #0c242387 52%, transparent 84%); }
+  .home-hero::after { background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 58%, transparent) 52%, transparent 84%); }
 }
 @container (max-width: 480px) {
   .home-body { padding: 12px; }

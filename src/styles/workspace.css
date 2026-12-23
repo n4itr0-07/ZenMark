@@ -20,7 +20,7 @@
 }
 .workspace-dialog header { justify-content: space-between; margin-bottom: 20px; }
 .workspace-dialog h2 { font-size: 19px; font-weight: 600; letter-spacing: -.025em; }
-.workspace-dialog :is(input:not([type="date"]), select) {
+.workspace-dialog :is(input:not([type="date"], [type="checkbox"]), select) {
   min-width: 0;
   width: 100%;
   border: 1px solid var(--border-strong);
@@ -99,7 +99,8 @@
   font: 500 13px var(--font-sans);
 }
 .timer-options button { flex: 1; flex-direction: column; padding: 10px 3px; }
-.timer-options span, .plan-filters span { font-size: 12px; opacity: .85; }
+.timer-options svg { display: none; }
+.timer-duration, .plan-filters span { font-size: 12px; opacity: .85; }
 :is(.timer-options, .search-filters, .plan-filters) button:is(:hover:enabled, [aria-pressed="true"]) {
   background: var(--primary-soft);
   color: var(--primary-color);
@@ -109,6 +110,43 @@
 .timer-controls .btn-primary { flex: 1; }
 .timer-custom { margin-top: 12px; }
 .timer-help { text-align: center; font-size: 12px; color: var(--text-secondary); margin: 18px auto 0; max-width: 280px; }
+
+@media (max-width: 768px), (max-height: 540px) {
+  .workspace-dialog:has(.timer-face) { width: min(346px, calc(100% - 28px)); }
+  .workspace-dialog-body:has(.timer-face) { padding: 14px 16px 16px; }
+  .workspace-dialog-body:has(.timer-face) header { margin-bottom: 10px; }
+  .workspace-dialog-body:has(.timer-face) h2 { font-size: 17px; }
+  .timer-face { width: clamp(116px, 22dvh, 140px); margin: 0 auto 16px; }
+  .timer-face > div { width: calc(100% - 8px); }
+  .timer-face strong { font-size: clamp(26px, 5dvh, 32px); }
+  .timer-face span { font-size: 12px; }
+  .timer-options { gap: 3px; padding: 3px; border-radius: 11px; background: var(--bg-card); }
+  .timer-options button {
+    min-height: 40px;
+    flex-direction: row;
+    gap: 5px;
+    padding: 0 2px;
+    white-space: nowrap;
+    border-color: transparent;
+    background: transparent;
+  }
+  .timer-options svg { display: block; }
+  .timer-preset-name { display: none; }
+  .timer-duration { font-size: 13px; font-weight: 600; opacity: 1; }
+  .timer-custom, .timer-controls { margin-top: 10px; }
+  .workspace-dialog .timer-custom input { padding: 7px 10px; height: 40px; }
+  .workspace-dialog :is(.timer-custom, .timer-controls) button { min-height: 40px; padding: 7px 11px; font-size: 13px; }
+  .timer-controls .btn-secondary { flex: 1; }
+  .timer-controls .btn-primary { flex: 1.5; }
+  .timer-help { margin-top: 12px; }
+}
+
+@media (min-width: 520px) and (max-height: 440px) {
+  .workspace-dialog:has(.timer-face) { width: min(500px, calc(100% - 28px)); }
+  .workspace-dialog-body:has(.timer-face) { display: grid; grid-template-columns: 132px 1fr; column-gap: 16px; }
+  .workspace-dialog-body:has(.timer-face) header, .timer-help { grid-column: 1 / -1; }
+  .timer-face { grid-row: 2 / 5; align-self: center; margin: auto; }
+}
 
 .plan-fields, .plan-filters, .plan-badges { flex-wrap: wrap; }
 .plan-fields label {
@@ -160,7 +198,7 @@
   .home .focus-clock { margin-left: auto; padding: 8px; }
   .status-bar-right { gap: 5px; }
   .status-bar-metrics { gap: 6px; }
-  .workspace-dialog :is(input:not([type="date"]), select), .cmd-input { font-size: 16px; }
+  .workspace-dialog :is(input:not([type="date"], [type="checkbox"]), select), .cmd-input { font-size: 16px; }
   .search-filters button { min-height: 34px; }
 }
 @media (max-width: 380px) {

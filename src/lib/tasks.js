@@ -1,40 +1,14 @@
-const CHECKBOX_LINE_RE = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?:\s+(.*))?$/;
+import { proseLines } from './proseLines.js';
 
-function getFenceInfo(line) {
-    const match = line.match(/^(`{3,}|~{3,})/);
-    if (!match) return null;
-    return { char: match[1][0], length: match[1].length };
-}
+const CHECKBOX_LINE_RE = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?:\s+(.*))?$/;
 
 export function extractTasksFromNote(note, folderName) {
     if (!note || note.deletedAt || note.locked || typeof note.content !== 'string') {
         return [];
     }
 
-    const lines = note.content.split(/\r?\n/);
     const tasks = [];
-    let openFence = null;
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const trimmed = line.trimStart().replace(/^(?:>\s*)+/, '');
-        const fence = getFenceInfo(trimmed);
-
-        if (fence) {
-            if (!openFence) {
-                openFence = fence;
-            } else if (
-                fence.char === openFence.char &&
-                fence.length >= openFence.length &&
-                trimmed.slice(fence.length).trim() === ''
-            ) {
-                openFence = null;
-            }
-            continue;
-        }
-
-        if (openFence) continue;
-
+    for (const [i, line] of proseLines(note.content)) {
         const match = line.match(CHECKBOX_LINE_RE);
         if (!match) continue;
 

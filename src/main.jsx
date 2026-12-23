@@ -8,6 +8,7 @@ import './styles/markdown.css'
 import './styles/alerts.css'
 import './styles/shared-viewer.css'
 import './styles/workspace.css'
+import './styles/motion.css'
 
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 
